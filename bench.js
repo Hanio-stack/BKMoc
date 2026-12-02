@@ -26,7 +26,8 @@ const BENCH_CFG = {
   swapPx: 34,              // 付いているチップに重ねたと見なす画面上の距離(px)
   rotSpeed: 2.2,           // A/D の回転(rad/s)
   tiltSpeed: 1.6, tiltMax: 0.75,
-  anim: { insert: 0.28, attach: 0.32, back: 0.22, toList: 0.3, pop: 0.12 },
+  anim: { insert: 0.28, attach: 0.32, back: 0.22, toList: 0.3, pop: 0.12, fallMax: 1.6 },
+  fallGravity: 3.2,        // 抜いた物をその場で離したときの落ち方(m/s^2)。画面の外まで落ちたら所持品に戻る
   flashTime: 1.1,          // 「購入完了」の表示(s)
   noteTime: 1.8,
 };
@@ -364,6 +365,7 @@ const BENCH_GUIDES = {
   confirm: [['W / S', 'はい／いいえ'], ['F・左クリック', '決定'], ['右クリック', 'いいえ'], ['Esc', '終了']],
   modify: [['ドラッグ', '所持品を頭に付ける'], ['付いた物を掴んで引く', '取り外し'], ['A / D', '頭を回す'], ['W / S', '頭を傾ける'], ['右クリック', '戻る'], ['Esc', '終了']],
   modDrag: [['頭の上で離す', '装着'], ['付いているチップに重ねる', '入れ替え'], ['所持品の欄で離す', '外す'], ['右クリック', 'キャンセル'], ['A / D', '頭を回す']],
+  modDragHead: [['頭の上で離す', '付け直す'], ['付いているチップに重ねる', '入れ替え'], ['ほかの場所で離す', '外す（落ちて所持品へ）'], ['右クリック', '元に戻す'], ['A / D', '頭を回す']],
   modPull: [['そのまま引く', '引き抜く'], ['途中で離す', '元に戻る'], ['右クリック', 'キャンセル']],
 };
 let _guideKey = '';
@@ -371,7 +373,7 @@ function benchRenderGuide() {
   const o = BENCH.open;
   if (!o) return;
   let k = o.screen;
-  if (k === 'modify' && o.mod) k = o.mod.pull ? 'modPull' : o.mod.drag ? 'modDrag' : 'modify';
+  if (k === 'modify' && o.mod) k = o.mod.pull ? 'modPull' : o.mod.drag ? (o.mod.drag.from === 'head' ? 'modDragHead' : 'modDrag') : 'modify';
   if (k === _guideKey) return;
   _guideKey = k;
   benchUi.guide.innerHTML = BENCH_GUIDES[k].map(([a, b]) => '<div><kbd>' + a + '</kbd><span>' + b + '</span></div>').join('');
@@ -674,6 +676,11 @@ function benchRenderInv() {
   benchUi.chipCount.textContent = 'チップ ' + UPG.save.chips.length + ' / ' + upgChipLimit();
   benchUi.chipCount.classList.toggle('full', UPG.save.chips.length >= upgChipLimit());
 }
+// 所持品の欄に戻ってきた行を光らせる（落ちた物が戻った合図）
+function benchInvFlash(id) {
+  for (const li of benchUi.invList.children) if (li.dataset.id === id) { li.classList.remove('back'); void li.offsetWidth; li.classList.add('back'); }
+  upgSfx('snap');
+}
 function benchOverInv(m) {
   const r = benchUi.inv.getBoundingClientRect();
   return m.cx >= r.left && m.cx <= r.right && m.cy >= r.top && m.cy <= r.bottom;
@@ -932,12 +939,14 @@ function benchDrop() {
   if (it.attach === 'free') {
     if (d.swap) { benchCommitChip(d, d.swap); return; }
     if (d.place) { benchCommitChip(d, null); return; }
+    if (d.from === 'head') { benchCommitRemove(d, true); return; }   // 抜いた物をその場で離した → 落ちて所持品へ
     benchModMsg(d.reason === 'limit' ? 'チップは' + upgChipLimit() + '個まで。付いているチップに重ねると入れ替えます'
       : d.reason === 'near' ? 'ほかのチップに近すぎます' : d.reason === 'part' ? '改造パーツと干渉します' : '頭の上で離すと装着します');
     benchDragFail(false);
     return;
   }
   if (d.snap) { benchCommitPart(d); return; }
+  if (d.from === 'head') { benchCommitRemove(d, true); return; }
   benchModMsg('光っている取り付け位置の近くで離すと装着します');
   benchDragFail(false);
 }
@@ -966,16 +975,31 @@ function benchFlyToList(ghost, id) {
   benchAnim({ kind: 'toList', ghost, from: ghost.position.clone(), to: benchRayPoint(lx, ly, 0.45), dur: BENCH_CFG.anim.toList });
 }
 // 外す（所持品へ）
-function benchCommitRemove(d) {
+// fall：所持品の欄の外で離した。その場から落ちて画面の外へ消え、そのあと所持品の欄に戻る（外す扱いは離した瞬間に確定）
+function benchCommitRemove(d, fall) {
   const m = BENCH.open.mod, it = UPG_ITEM[d.id];
   m.drag = null;
   BENCH.prop.markers[d.id] && (BENCH.prop.markers[d.id].visible = false);
+  if (d.swap) benchSetHighlight(d.swap, null);
   if (it.category === 'chip') upgRemoveChip(d.id); else upgUnequipPart(d.id);
   upgOnItemRemoved(d.id);
   upgBuildRig(BENCH.prop.rig);
   upgSfx('drop');
-  benchFlyToList(d.ghost, d.id);
-  benchModMsg(it.name + ' を外しました', 'ok');
+  if (fall) {
+    // 少し横へ弾んでから重力で落ちる。手前に少し寄せて、台や頭に隠れずに見えるようにする
+    const toCam = camera.position.clone().sub(d.ghost.position).normalize();
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    const v = right.multiplyScalar((Math.random() - 0.5) * 0.5).addScaledVector(toCam, 0.2).add(new THREE.Vector3(0, 0.45, 0));
+    // 落ちる途中で頭や台座の陰に隠れないよう、いちばん手前に描く
+    d.ghost.traverse((o) => { if (o.isMesh) { o.material.depthTest = false; o.renderOrder = 8; } });
+    benchGhostOpacity(d.ghost, 1.5);
+    const spin = new THREE.Vector3((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
+    benchAnim({ kind: 'fall', ghost: d.ghost, v, spin, dur: BENCH_CFG.anim.fallMax, id: d.id });
+    benchModMsg(it.name + ' を外しました（所持品に戻ります）', 'ok');
+  } else {
+    benchFlyToList(d.ghost, d.id);
+    benchModMsg(it.name + ' を外しました', 'ok');
+  }
   benchRenderInv();
   benchRenderGuide();
 }
@@ -1124,14 +1148,21 @@ function benchUpdateAnims(rdt) {
       a.obj.position.copy(a.base).lerp(a.from, (1 - e) * s);
     } else if (a.kind === 'popOut') a.ghost.position.lerpVectors(a.from, a.to, e);
     else if (a.kind === 'return') { a.ghost.position.lerpVectors(a.from, a.to, e); a.ghost.quaternion.copy(a.fromQ).slerp(a.toQ, e); }
-    else if (a.kind === 'toList') {
+    else if (a.kind === 'fall') {
+      a.v.y -= BENCH_CFG.fallGravity * rdt;
+      a.ghost.position.addScaledVector(a.v, rdt);
+      a.ghost.rotation.x += a.spin.x * rdt; a.ghost.rotation.y += a.spin.y * rdt; a.ghost.rotation.z += a.spin.z * rdt;
+      // 画面の下に消えたら終わり（念のため時間でも打ち切る）
+      if (benchToScreen(a.ghost.position)[1] > window.innerHeight + 80) a.t = a.dur;
+    } else if (a.kind === 'toList') {
       a.ghost.position.lerpVectors(a.from, a.to, e);
       a.ghost.scale.setScalar(1 - 0.6 * e);
       benchGhostOpacity(a.ghost, 1 - k);
     }
     if (k >= 1) {
       m.anims.splice(i--, 1);
-      if (a.kind === 'toList' || a.kind === 'return') benchDisposeGhost(a.ghost);
+      if (a.kind === 'toList' || a.kind === 'return' || a.kind === 'fall') benchDisposeGhost(a.ghost);
+      if (a.kind === 'fall') benchInvFlash(a.id);
       if (a.done) a.done();
     }
   }
