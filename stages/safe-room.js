@@ -59,6 +59,24 @@
   // 受付（Fで会話）と大型扉（ステージを選んだあとFで出発）
   receptionist: { x: -6.5, z: 0, r: 2.6 },
   stageDoor: { door: 'big', x: 0, z: -6.2, r: 3.0 },
-  // アップグレード台（Fで使う）
+  // アップグレード機械（Fで使う。bench.js）
   upgradeBench: { r: 2.8 },
+
+  // 経験値の塊（モック用の配置）：100個 × 100XP ＝ 10,000XP。全アイテム（合計 5,000XP）を実際に拾って買える量。
+  // 仕組みは汎用（upgrades.js の xpOrbs。どのステージのデータにも書ける）。ここは配置だけ。
+  // 触れるだけで取れるので通行や会話・機械の操作の邪魔にはならない（家具の中には置かない）
+  xpOrbs: (() => {
+    const out = [];
+    const add = (x, z) => out.push({ id: 'xp' + String(out.length + 1).padStart(3, '0'), x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, xp: 100 });
+    for (let i = 0; i < 28; i++) { const a = i / 28 * Math.PI * 2; add(Math.cos(a) * 3.4, Math.sin(a) * 3.4); }          // 外の輪
+    for (let i = 0; i < 14; i++) { const a = (i + 0.5) / 14 * Math.PI * 2; add(Math.cos(a) * 1.8, Math.sin(a) * 1.8); }  // 内の輪
+    add(0, 0);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const r of [0.6, 1.2, 2.6]) add(dx * r, dz * r);   // 十字
+    for (let i = 0; i < 12; i++) add(-4.9, -5.0 + i * 0.9);      // 西の列（受付の手前）
+    for (let i = 0; i < 9; i++) add(4.9, -1.9 + i * 0.85);       // 東の列（機械の前は空ける）
+    for (let i = 0; i < 9; i++) add(-3.6 + i * 0.9, -5.3);       // 北の列（大型扉の手前）
+    for (const x of [-3.6, -2.7, -1.8, 1.8, 2.7, 3.6]) add(x, -4.4);   // 扉の前（戻ってきた位置は空ける）
+    for (let i = 0; i < 9; i++) add(-3.6 + i * 0.9, 5.0);        // 南の列（長椅子の手前）
+    return out;
+  })(),
 };

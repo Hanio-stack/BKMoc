@@ -113,7 +113,7 @@ function convertLevelLabV7(json, opts, out) {
   if (src.lights) def.lights = src.lights;
   if (src.lockName) def.lockName = src.lockName;
   if (src.valveObjective) def.valveObjective = src.valveObjective;
-  if (src.chips) def.chips = src.chips;
+  if (src.xpOrbs) def.xpOrbs = src.xpOrbs;
   const usedIds = new Set();
   const uniq = (want, kind) => {
     let i = want, n = 2;
