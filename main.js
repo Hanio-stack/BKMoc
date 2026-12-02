@@ -1642,8 +1642,8 @@ document.addEventListener('keyup', (e) => {
 
 document.addEventListener('mousedown', (e) => {
   if (!locked() || manualOpen) return;
+  if (upgBenchOpen()) { benchMouseDown(e); return; }   // アップグレード機械を操作中（bench.js）
   if (stageBlocksMouse()) return;      // 暗転・会話・バルブ操作中・搬送中は攻撃しない
-  if (upgBenchOpen()) return;          // アップグレード台を操作中
   const side = e.button === 0 ? 'LEFT' : e.button === 2 ? 'RIGHT' : null;
   if (!side) return;
 
@@ -1669,6 +1669,8 @@ document.addEventListener('mousedown', (e) => {
     }
     return;
   }
+  // 頭モードの通常攻撃（改造パーツ「鉄の足」を付けているときだけ。upgrades.js）
+  if (state === S.HEAD) { if (side === 'LEFT') upgHeadAttack(); return; }
   if (state !== S.HUMAN) return;
   if (player.guard) return;          // ガード中は殴れない（構えを解けば出る）
   const arm = player.arms[side];
@@ -1697,6 +1699,7 @@ document.addEventListener('mousedown', (e) => {
 });
 
 document.addEventListener('mouseup', (e) => {
+  if (upgBenchOpen()) { benchMouseUp(e); return; }
   const side = e.button === 0 ? 'LEFT' : e.button === 2 ? 'RIGHT' : null;
   if (!side) return;
   gunHold[side] = false;
@@ -1712,6 +1715,7 @@ document.addEventListener('mouseup', (e) => {
 
 document.addEventListener('mousemove', (e) => {
   if (!locked() || BOSS.camLock || manualOpen) return;   // ジャンプスケア／操作説明中は視点を奪う
+  if (upgBenchOpen()) { benchMouseMove(e); return; }      // アップグレード機械：視点は動かさず、画面のカーソルを動かす
   if (stageBlocksLook()) return;                          // 会話中・バルブを回している間も
   yaw -= e.movementX * CONFIG.mouseSensitivity;
   pitch -= e.movementY * CONFIG.mouseSensitivity;
@@ -2117,7 +2121,7 @@ function damageArm(side, amount) {
   if (arm.lost) return;
   arm.hp = Math.max(0, arm.hp - amount);
   // チップ：セロトニンが当たれば壊れずに全回復（1回の破損につき1回だけ抽選。upgrades.js）
-  if (arm.hp <= 0 && !upgArmBreakSave(side)) loseArm(side);
+  if (arm.hp <= 0) loseArm(side);
   updateArmVisuals();
 }
 
@@ -2189,7 +2193,8 @@ function updateGuard(rdt) {
 
 // 返り値: 'guard' = 腕が受けた / 'body' = 体（頭モードなら頭）が受けた
 function damagePlayer(amount) {
-  amount *= upgDamageTakenMul();      // チップ：オキシトシン（upgrades.js）
+  amount *= upgDamageTakenMul();      // チップ：リミッター解除（upgrades.js）
+  upgOnPlayerDamaged(amount);         // チップ：ドーパミンの段階が戻る
   if (player.guard && state === S.HUMAN) {
     const sides = ['LEFT', 'RIGHT'].filter((s) => !player.arms[s].lost);
     if (sides.length) {
@@ -2726,7 +2731,8 @@ function applyDamage(en, dmg) {
   }
   // 通常スタン中のダクトの男は、殴られるほど早く目を覚ます
   if (en.boss && en.state === E.STUNNED && dmg > 0) en.t += CONFIG.bossStunHitWake;
-  if (dmg > 0 && dmg < 900) dmg *= upgAttackMul();   // チップ：アドレナリン（とどめの大ダメージはそのまま）
+  if (dmg > 0 && dmg < 900) dmg *= upgAttackMul();   // チップの攻撃力の倍率（とどめの大ダメージはそのまま。upgrades.js）
+  upgOnDamageDealt(en, dmg);                          // チップ：ドーパミンのヒット数
   en.hp -= dmg;
   en.hitFlash = 0.12;
   if (en.hp <= 0) {
@@ -3301,7 +3307,8 @@ function updateHeadBleed(dt) {
   // 血液凝固ガスの中（セーフルーム・ステージの一部）では出血が止まる
   if (stageBleedPaused()) { headBleedT = 0; lastBleedPos.set(playerPos.x, 0, playerPos.z); return; }
 
-  const perTick = CONFIG.playerMaxHp / (CONFIG.headBleedDuration / CONFIG.headBleedTick);
+  // 出血の量はチップ・パーツの倍率を掛ける（凝固促進・鉄の足。upgrades.js）
+  const perTick = CONFIG.playerMaxHp / (CONFIG.headBleedDuration / CONFIG.headBleedTick) * upgBleedMul();
   headBleedT += dt;
   while (headBleedT >= CONFIG.headBleedTick) {
     headBleedT -= CONFIG.headBleedTick;
@@ -3424,6 +3431,7 @@ function finishPossess() {
   if (ownBody) showFeedback('OLD BODY  HP ' + Math.round(player.hp), '#c8b98a', 30);
   else showFeedback('NEW BODY', '#7fc4a0', 30);
   stageOnPossessed(c);   // ステージのギミック（搬送ベルトの体に固定／組み立てた体）
+  upgOnBodyConnected();  // チップ：神経伝達促進（upgrades.js）
 }
 
 /* ---------- 蜘蛛脚の姿勢更新 ----------
@@ -10038,7 +10046,7 @@ function animate() {
   /* --- 入力（人間モード） --- */
   updateGuard(rdt);
   for (const side of ['LEFT', 'RIGHT']) {
-    if (gunCool[side] > 0) gunCool[side] -= rdt;
+    if (gunCool[side] > 0) gunCool[side] -= rdt * upgAttackSpeedMul();
     if (wristCool[side] > 0) wristCool[side] -= dt;
     if (player.gunRecoil[side] > 0) player.gunRecoil[side] = Math.max(0, player.gunRecoil[side] - rdt * 7);
   }
@@ -10082,7 +10090,7 @@ function animate() {
   confinePlayer(prevX, prevZ);
 
   if (player.invuln > 0) player.invuln -= dt;
-  if (player.recoverT > 0) player.recoverT -= dt;
+  if (player.recoverT > 0) player.recoverT -= dt * upgAttackSpeedMul();   // 攻撃速度の倍率（チップ。upgrades.js）
   if (player.stagger > 0) player.stagger -= dt;
 
   // 触手の伸び／刺し／振り回し。プレイヤーの座標と視点が確定したあとに見る。
@@ -10102,7 +10110,8 @@ function animate() {
 
   if (player.attack) {
     const atk = player.attack;
-    atk.t += dt;
+    // 攻撃速度の倍率（チップ）。フィニッシャーの演出は変えない
+    atk.t += atk.type === 'finisher' ? dt : dt * upgAttackSpeedMul();
     if (atk.type === 'finisher') {
       if (atk.bossKick) updateBossKickFinisher(atk, dt);
       else if (atk.tent) updateTentFinisher(atk, dt); else updateFinisher(atk, dt);

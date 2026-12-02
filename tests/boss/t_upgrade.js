@@ -1,11 +1,13 @@
-// XP・アップグレード台・頭スキル（ビーム／バルカン）・ジェットパック・チップ・保存・ステージ登録のテスト。
-// 操作はキー入力（F・E・Q・Space・WASD）で行い、確かめたい数値だけページから読む
+// 成長システム（XP・経験値の塊・アップグレード機械・購入・身体改造・チップ・改造パーツ・効果・保存）のテスト。
+// 操作はキー入力とマウス（ロック中のマウスなので movementX/Y の mousemove と mousedown/up を送る）で行い、
+// 確かめたい数値だけページから読む
 const { setup } = require('./bt');
 (async () => {
   const o = await setup();
   const { page, ev, wait } = o;
   const key = async (k, ms) => { await page.keyboard.press(k); await wait(ms || 150); };
   const hold = async (k, ms) => { await page.keyboard.down(k); await wait(ms); await page.keyboard.up(k); };
+  const frames = (n) => ev((n) => new Promise((r) => { let i = 0; const f = () => (++i >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n || 2);
   const tp = (x, z, yd, pd) => ev(([x, z, yd, pd]) => {
     const L = STG.L; playerPos.set(L.X(x), 0, L.Z(z)); yaw = yd * Math.PI / 180; pitch = (pd || 0) * Math.PI / 180;
   }, [x, z, yd, pd]);
@@ -16,42 +18,85 @@ const { setup } = require('./bt');
   const save = () => ev(() => BKUpg.dump());
   const toSafe = async () => { await key('KeyH', 100); await o.waitFor(() => !STG.fade && STG.area === 'safe', 10000); await wait(300); };
   const benchFront = () => tp(2.8, -4.4, -90, -6);
-  const openBench = async () => { await benchFront(); await pickLabel('アップグレード台を使う'); await key('KeyF', 300); await o.waitFor(() => !!UPG.bench, 3000); };
-  const closeBench = async () => { await key('KeyQ', 100); await o.waitFor(() => !UPG.bench, 4000); };
-  // 画面の項目を選ぶ（タブ i・項目 j）
-  const benchSelect = async (tab, idx) => {
-    for (let k = 0; k < 4 && await ev(() => UPG.bench.tab) !== tab; k++) await key('KeyD', 80);
-    for (let k = 0; k < 6 && await ev(() => UPG.bench.idx) !== idx; k++) await key('KeyS', 80);
+  const openBench = async () => { await benchFront(); await pickLabel('アップグレード機械を使う'); await key('KeyF', 300); await o.waitFor(() => !!BENCH.open, 3000); await frames(2); };
+  const scr = () => ev(() => BENCH.open ? BENCH.open.screen : null);
+  const camNow = () => ev(() => camera.position.toArray().map((v) => +v.toFixed(3)));
+  const btn = (type, b) => ev(([t, b]) => document.dispatchEvent(new MouseEvent(t, { button: b })), [type, b]);
+  const rclick = async () => { await btn('mousedown', 2); await btn('mouseup', 2); await wait(120); };
+  const esc = async () => { await ev(() => { document.body.requestPointerLock(); }); await wait(200); await ev(() => { renderer.domElement.requestPointerLock(); }); await wait(150); };
+  // 身体改造：仮想カーソルを (x,y) まで動かす（数回に分けて相対移動）
+  const moveTo = async (x, y, steps) => {
+    steps = steps || 6;
+    for (let i = 0; i < steps; i++) {
+      await ev(([x, y, k]) => { const m = BENCH.open.mod; document.dispatchEvent(new MouseEvent('mousemove', { movementX: (x - m.cx) / k, movementY: (y - m.cy) / k })); }, [x, y, steps - i]);
+      await frames(1);
+    }
+  };
+  const rowPos = (id) => ev((id) => { for (const li of benchUi.invList.children) if (li.dataset.id === id) { const r = li.getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2]; } return null; }, id);
+  // 頭基準の点（rig の座標）→ 画面
+  const headScreen = (p) => ev((p) => { const P = BENCH.prop; P.rig.updateMatrixWorld(true); return benchToScreen(new THREE.Vector3(...p).applyMatrix4(P.rig.matrixWorld)); }, p);
+  const chipScreen = (id, k) => ev(([id, k]) => { const e = upgChipEntry(id); const P = BENCH.prop; P.rig.updateMatrixWorld(true); return benchToScreen(new THREE.Vector3().fromArray(e.p).multiplyScalar(k || 1.1).applyMatrix4(P.rig.matrixWorld)); }, [id, k]);
+  const partScreen = (id) => ev((id) => { const it = UPG_ITEM[id], P = BENCH.prop; P.rig.updateMatrixWorld(true); const s = it.sockets[it.sockets.length - 1]; return benchToScreen(new THREE.Vector3().fromArray(it.anchor.pos).add(new THREE.Vector3().fromArray(s)).applyMatrix4(P.rig.matrixWorld)); }, id);
+  const dragFromList = async (id, to, release) => {
+    const r = await rowPos(id); await moveTo(r[0], r[1]); await btn('mousedown', 0);
+    await moveTo(to[0], to[1], 8);
+    if (release !== false) { await btn('mouseup', 0); await wait(80); }
+  };
+  const settle = () => o.waitFor(() => !BENCH.open || !BENCH.open.mod || BENCH.open.mod.anims.length === 0, 3000);
+  const dragState = () => ev(() => { const d = BENCH.open.mod.drag; return d ? { id: d.id, from: d.from, place: !!d.place, reason: d.reason, swap: d.swap, snap: d.snap } : null; });
+  const chipIds = () => ev(() => UPG.save.chips.map((c) => c.id));
+  const ghosts = () => ev(() => scene.children.filter((c) => c.name && c.name.startsWith('item:')).length);
+  const toModify = async () => { if (!(await ev(() => !!BENCH.open))) await openBench(); while ((await scr()) !== 'home') await rclick(); await key('KeyS', 80); await key('KeyF', 300); await frames(3); };
+  // 一覧で品目 id を選ぶ（W/S）
+  const selectItem = async (id) => {
+    for (let k = 0; k < 6; k++) {
+      const cur = await ev(() => { const o2 = BENCH.open; return benchListItems(o2.cat)[o2.listIdx[o2.cat]].id; });
+      if (cur === id) return;
+      await key('KeyS', 60);
+    }
+  };
+  const toList = async (cat) => {
+    if (!(await ev(() => !!BENCH.open))) await openBench();
+    while ((await scr()) !== 'home') await rclick();
+    if (await ev(() => BENCH.open.homeIdx) !== 0) await key('KeyW', 60);
+    await key('KeyF', 150);
+    if ((await ev(() => BENCH.open.shopIdx)) !== (cat === 'chip' ? 0 : 1)) await key('KeyS', 60);
+    await key('KeyF', 200);
+  };
+  const buy = async (id) => {   // 一覧から確認 → はい
+    await selectItem(id); await key('KeyF', 120); await key('KeyW', 60); await key('KeyF', 200);
   };
   // ハブの敵を1体、正面 d m に立たせる（攻撃してこない）
   const enemyAhead = (d) => ev((d) => {
     const en = enemies.find((e) => !e.boss && e.state !== E.DEAD && e.group.visible);
     en.cooldown = 99; en.state = E.IDLE || en.state;
     en.hp = en.maxHp; en.stun = 0;
-    en.group.position.set(playerPos.x, 0, playerPos.z - d);
+    const p = state === S.HEAD ? headPos : playerPos;
+    en.group.position.set(p.x, 0, p.z - d);
     yaw = 0; pitch = state === S.HEAD ? -0.12 : 0.04;
     window.__en = en;
     return true;
   }, d);
-  // カメラの正面が敵の胴に向くまで視点を合わせる（ライジング中は首のカメラが上にあるので）
   const aimCam = async () => {
-    if (await ev(() => state === S.HEAD)) return;    // 頭モードは三人称。正面に立たせてあるのでそのまま
+    if (await ev(() => state === S.HEAD)) return;
     for (let i = 0; i < 12; i++) {
       await ev(() => {
         const t = window.__en.group.position.clone(); t.y += 1.3;
         const c = camera.position, dx = t.x - c.x, dz = t.z - c.z;
         yaw = Math.atan2(-dx, -dz); pitch = Math.atan2(t.y - c.y, Math.hypot(dx, dz));
       });
-      await ev(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await frames(2);
     }
   };
-  const freezeEnemy = () => ev(() => { const en = window.__en; en.cooldown = 99; en.group.position.set(playerPos.x, 0, playerPos.z - 4); });
+  const toHead = async () => { await page.keyboard.down('KeyQ'); await o.waitFor(() => state === 'RISING', 4000); await key('Space', 200); await page.keyboard.up('KeyQ'); await o.waitFor(() => state === 'HEAD', 4000); await wait(400); };
 
   o.section('準備：セーブを初期化');
   await ev(() => BKUpg.reset());
-  o.expect('初期のセーブ', await save(), { version: 1, xp: 0, totalXp: 0, owned: {}, headSkill: null, chipsOwned: [], chipsEquipped: [null, null], collected: {} });
+  o.expect('初期のセーブ（版2）', await save(), { version: 2, xp: 0, totalXp: 0, owned: {}, parts: { headAction: null, jump: null, headAttack: null }, chips: [], chipLimitBonus: 0, collected: {} });
+  o.expect('アイテムは9種（チップ5・改造パーツ4）・データで定義', await ev(() => [UPG_ITEMS.filter((i) => i.category === 'chip').length, UPG_ITEMS.filter((i) => i.category === 'part').length, UPG_ITEMS.every((i) => i.id && i.name && i.price > 0 && i.slot && i.attach && i.icon && i.model)]), [5, 4, true]);
+  o.expect('旧仕様の物は残っていない（拾うチップ・セロトニン・旧パネル）', await ev(() => [typeof CHIP_DEFS, typeof upgCollectChip, typeof upgArmBreakSave, !!document.getElementById('upgPanel'), typeof UPG_SHOP]), ['undefined', 'undefined', 'undefined', false, 'undefined']);
 
-  /* ================= Test A：セーフルーム ================= */
+  /* ================= A：機械の起動・画面遷移・カメラ ================= */
   o.section('A：セーフルーム・受付・ステージ一覧・帰還');
   await toSafe();
   o.expect('セーフルームにいる', await ev(() => STG.area), 'safe');
@@ -62,317 +107,530 @@ const { setup } = require('./bt');
   await tp(0, -5.4, 0); await pickLabel('試験区画へ進む'); await key('KeyF', 100);
   await o.waitFor(() => !STG.fade && STG.area === '1-1', 10000);
   o.expect('1-1 に入れる', await ev(() => STG.area), '1-1');
+  o.expect('旧チップはステージに無い', await ev(() => [STG.def.chips, STG.L.chipPickups]), [undefined, undefined]);
   await toSafe();
-  o.expect('セーフルームへ戻れる', await ev(() => STG.area), 'safe');
+  o.expect('セーフルームへ戻れる（戻った位置で経験値の塊を拾わない）', [await ev(() => STG.area), await ev(() => STG.L.xpOrbs.filter((q) => q.got && Math.hypot(q.g.position.x - playerPos.x, q.g.position.z - playerPos.z) < 1).length)], ['safe', 0]);
 
-  o.section('A：アップグレード台（Fで起動・専用カメラ・3つの画面・退出）');
+  o.section('A：機械の起動・HOME・専用カメラ・操作の遮断');
   await benchFront();
-  o.expect('台の前でプロンプト', await pickLabel('アップグレード台を使う'), 'アップグレード台を使う');
-  const eye0 = await ev(() => camera.position.toArray());
-  await key('KeyF', 1600);
-  o.expect('台が開く・画面が出る・戦闘の表示は隠れる', await ev(() => [!!UPG.bench, !upgUi.panel.classList.contains('hidden'), document.body.classList.contains('upg-open')]), [true, true, true]);
-  o.expect('台の頭が置かれる', await ev(() => UPG.benchProp.head.visible), true);
-  const camHead = () => ev(() => +camera.position.distanceTo(UPG.benchProp.headWorld()).toFixed(2));
-  const dMain = await camHead();
-  o.expectTrue('MAIN：カメラが頭の正面 1.0〜1.6m', dMain > 1.0 && dMain < 1.6, dMain);
-  o.expectTrue('カメラは頭の正面側（台の内側）', await ev(() => { const bp = UPG.benchProp; const loc = bp.g.worldToLocal(camera.position.clone()); return loc.z > 0.8; }));
-  await hold('KeyW', 300);
-  o.expect('台を使っているあいだは歩けない', await ev(() => canMove()), false);
-  await key('KeyD', 1200);
-  o.expect('UPGRADE：改造の画面（ジェットパック）', await ev(() => UPG.bench.view), 'upgrade:jetpack');
-  o.expectTrue('UPGRADE：部品に寄る（背中側）', await ev(() => { const bp = UPG.benchProp; return bp.g.worldToLocal(camera.position.clone()).z < -0.2; }));
-  await key('KeyD', 1200);
-  o.expect('CHIP：チップの画面', await ev(() => UPG.bench.view), 'chip');
-  o.expectTrue('CHIP：後頭部の上から見る', await ev(() => { const bp = UPG.benchProp; const l = bp.g.worldToLocal(camera.position.clone()); return l.z < -0.3 && l.y > 1.6; }));
-  await key('KeyD', 600);
-  o.expect('MAIN に戻る', await ev(() => UPG.bench.view), 'main');
-  await key('KeyE', 200);
-  o.expect('台の操作中は頭スキルが出ない', await ev(() => [UPG.beam.on, UPG.vulcan.on]), [false, false]);
-  await closeBench();
-  await wait(200);
-  o.expect('Q で閉じる（画面と頭が消える）', await ev(() => [!!UPG.bench, upgUi.panel.classList.contains('hidden'), UPG.benchProp.head.visible, document.body.classList.contains('upg-open')]), [false, true, false, false]);
-  o.expectTrue('カメラはプレイヤーの目に戻る', await ev((e) => camera.position.distanceTo(new THREE.Vector3(...e)) < 0.05, eye0));
+  o.expect('機械の前でプロンプト', await pickLabel('アップグレード機械を使う'), 'アップグレード機械を使う');
+  const eye0 = await camNow();
+  await key('KeyF', 100);
+  await frames(2);
+  o.expect('HOME が開く・戦闘の表示は隠れる', await ev(() => [BENCH.open.screen, !benchUi.root.classList.contains('hidden'), document.body.classList.contains('upg-open')]), ['home', true, true]);
+  o.expect('機械に頭が置かれる', await ev(() => BENCH.prop.headRoot.visible), true);
+  o.expect('HOME のカメラに切り替わる（補間しない：開いた直後から目標の位置）', await ev(() => camera.position.distanceTo(benchCamFor('home').pos) < 0.001), true);
+  o.expect('XP が右上・操作ガイドが右下（画面に固定）', await ev(() => { const a = document.getElementById('benchXp').getBoundingClientRect(), b = document.getElementById('benchGuide').getBoundingClientRect(); return [a.right > innerWidth - 60 && a.top < 60, b.right > innerWidth - 60 && b.bottom > innerHeight - 60]; }), [true, true]);
+  o.expect('HOME のガイド', await ev(() => benchUi.guide.textContent), 'W / S選択F・左クリック決定右クリック機械から離れるEsc終了');
+  o.expect('HOME の項目', await ev(() => BENCH_SCREENS.home.items), ['アイテム購入', 'アイテム付け替え']);
+  await hold('KeyW', 250);
+  o.expect('機械を使っているあいだは歩けない・視点も動かない', await ev(() => { const y = yaw; document.dispatchEvent(new MouseEvent('mousemove', { movementX: 200, movementY: 50 })); return [canMove(), yaw === y]; }), [false, true]);
+  await page.keyboard.down('KeyE'); await wait(200); await page.keyboard.up('KeyE');
+  o.expect('頭のアクション（E）も出ない', await ev(() => [UPG.beam.on, UPG.vulcan.on]), [false, false]);
+  const camHome = await camNow();
+  const hi0 = await ev(() => BENCH.open.homeIdx);
+  await key('KeyS', 150);
+  o.expect('W/S で選択を変えてもカメラは動かない', [await ev(() => BENCH.open.homeIdx), await camNow()], [1 - hi0, camHome]);
+  if (await ev(() => BENCH.open.homeIdx) !== 0) await key('KeyW', 100);
+  await key('KeyF', 60); await frames(1);
+  const camShop = await camNow();
+  o.expect('アイテム購入：カメラが切り替わる（1フレームで）', [await scr(), camShop.join() !== camHome.join(), await ev(() => camera.position.distanceTo(benchCamFor('shop').pos) < 0.001)], ['shop', true, true]);
+  o.expect('購入の項目', await ev(() => BENCH_SCREENS.shop.items), ['チップ購入', '改造パーツ購入']);
+  await key('KeyF', 60); await frames(1);
+  const camChip = await camNow();
+  o.expect('チップ購入：カメラが切り替わる', [await scr(), await ev(() => BENCH.open.cat), camChip.join() !== camShop.join()], ['list', 'chip', true]);
+  o.expectTrue('一覧はモニターに寄る（モニターまで 0.4〜1.2m）', await ev(() => { const d = camera.position.distanceTo(BENCH.prop.mon.getWorldPosition(new THREE.Vector3())); return d > 0.4 && d < 1.2; }));
+  await key('KeyS', 100); await key('KeyS', 100);
+  o.expect('一覧の選択を動かしてもカメラは動かない', [await ev(() => BENCH.open.listIdx.chip), await camNow()], [2, camChip]);
+  await rclick();
+  o.expect('右クリックで戻る（購入画面のカメラに戻る）', [await scr(), await camNow()], ['shop', camShop]);
+  await key('KeyS', 80); await key('KeyF', 60); await frames(1);
+  const camPart = await camNow();
+  o.expect('改造パーツ購入：チップ購入とは別のカメラ', [await scr(), await ev(() => BENCH.open.cat), camPart.join() !== camChip.join()], ['list', 'part', true]);
+  await rclick(); await rclick();
+  o.expect('HOME まで戻る（HOME のカメラ）', [await scr(), await camNow()], ['home', camHome]);
+  await key('KeyS', 80); await key('KeyF', 60); await frames(1);
+  o.expect('アイテム付け替え：身体改造の画面とカメラ', [await scr(), (await camNow()).join() !== camHome.join(), await ev(() => !benchUi.mod.classList.contains('hidden'))], ['modify', true, true]);
+  o.expectTrue('身体改造：頭が大きく映る（頭まで 1m 未満）', await ev(() => camera.position.distanceTo(BENCH.prop.headWorld()) < 1.0));
+  o.expect('身体改造：所持品の欄（何も買っていない）', await ev(() => benchUi.invList.textContent.indexOf('所持品がありません') >= 0), true);
+  await rclick();
+  o.expect('右クリックで HOME', await scr(), 'home');
+  await rclick(); await frames(2);
+  o.expect('HOME で右クリック → 機械から離れる（表示・頭が消える）', await ev(() => [!!BENCH.open, benchUi.root.classList.contains('hidden'), BENCH.prop.headRoot.visible, document.body.classList.contains('upg-open')]), [false, true, false, false]);
+  o.expect('カメラ・画角はプレイヤーに戻る', [await camNow(), await ev(() => Math.abs(camera.fov - CONFIG.fovNormal) < 1)], [eye0, true]);
   o.expect('また歩ける', await ev(() => canMove()), true);
-  // ESC（マウスロックが外れた）でも閉じる
-  await openBench();
-  await ev(() => { document.body.requestPointerLock(); });     // ESC と同じ：ゲームの画面からロックが外れる
-  await wait(200);
-  o.expect('ロックが外れると台も閉じる（取り残さない）', await ev(() => [!!UPG.bench, document.body.classList.contains('upg-open')]), [false, false]);
-  await ev(() => { renderer.domElement.requestPointerLock(); });
-  await wait(200);
+  // Esc（マウスのロックが外れる）はどの画面からでも終了
+  for (const where of ['home', 'list', 'confirm', 'modify']) {
+    await openBench();
+    if (where === 'modify') { await key('KeyS', 60); await key('KeyF', 150); }
+    else if (where !== 'home') { await key('KeyF', 100); await key('KeyF', 100); }
+    if (where === 'confirm') { await ev(() => BKUpg.grant(500)); await key('KeyF', 100); }
+    o.expect('画面：' + where, await scr(), where);
+    await esc();
+    o.expect('Esc：' + where + ' から閉じて元の操作に戻る', await ev(() => [!!BENCH.open, document.body.classList.contains('upg-open'), canMove()]), [false, false, true]);
+  }
+  o.expect('購入確認の途中で Esc → 何も買われない', await ev(() => Object.keys(UPG.save.owned).length), 0);
+  await ev(() => { UPG.save.xp = 0; UPG.save.totalXp = 0; upgSave(); });
 
-  /* ================= Test B：XP と購入 ================= */
+  /* ================= B：XP・経験値の塊・購入 ================= */
   o.section('B：敵を倒すと XP（1体につき1回）');
   await key('KeyG', 400);
   await enemyAhead(3);
-  const xp0 = (await save()).xp;
   await ev(() => applyDamage(window.__en, 999));
   await wait(200);
-  o.expect('倒すと +250 XP（通常の敵）', (await save()).xp - xp0, 250);
-  o.expect('XP の通知が出る', await ev(() => [!upgUi.toast.classList.contains('hidden'), upgUi.toast.querySelector('b').textContent]), [true, '+250 XP']);
+  o.expect('倒すと +250 XP（通常の敵）', (await save()).xp, 250);
   await ev(() => { applyDamage(window.__en, 999); upgOnEnemyKilled(window.__en); killEnemy(window.__en); });
-  o.expect('同じ敵から二重に入らない', (await save()).xp - xp0, 250);
-  await key('KeyG', 400);
-  await ev(() => { const en = window.__en; applyDamage(en, 999); });
-  o.expect('生き返った敵（G でやり直し）からはまた入る', (await save()).xp - xp0, 500);
-  // ステージを出ると敵は片付くが、XP は入らない
-  await ev(() => { stageEnterArea('1-1'); });
-  await o.waitFor(() => !STG.fade && STG.area === '1-1', 10000);
-  await tp(30, -22, 0); await wait(600);
-  await o.waitFor(() => STG.enemies.length > 0, 6000);
-  const nAlive = await ev(() => STG.enemies.filter((e) => e.state !== E.DEAD).length);
-  const xpBefore = (await save()).xp;
+  o.expect('同じ敵から二重に入らない', (await save()).xp, 250);
+  await ev(() => { UPG.save.xp = 0; UPG.save.totalXp = 0; upgSave(); });
+
+  o.section('B：経験値の塊（セーフルームに 100 個 × 100XP）');
   await toSafe();
-  o.expectTrue('ステージの敵がいた', nAlive > 0, nAlive);
-  o.expect('ステージを出て敵が消えても XP は入らない', (await save()).xp, xpBefore);
-  o.expect('強い敵・ボスの XP は別の値', await ev(() => [upgEnemyType({ strong: true }), UPG_CFG.xp.strong > UPG_CFG.xp.normal, UPG_CFG.xp.boss > UPG_CFG.xp.strong]), ['strong', true, true]);
-
-  o.section('B：購入（XP不足・購入・二重購入の防止）');
-  await openBench();
-  o.expect('画面に XP 残高', await ev(() => upgUi.xp.textContent), 'XP ' + xpBefore.toLocaleString('en-US'));
-  await benchSelect(1, 0);
-  o.expect('ジェットパックは XP不足', await ev(() => upgUi.list.children[0].querySelector('.st').textContent), 'XP不足');
-  await key('KeyF', 300);
-  o.expect('XP不足では買えない（XP も減らない）', [await ev(() => UPG.save.owned.jetpack || false), (await save()).xp], [false, xpBefore]);
-  o.expectTrue('理由が出る', (await ev(() => upgUi.msg.textContent)).indexOf('XPが足りません') >= 0);
-  await ev(() => BKUpg.grant(40000));
-  await key('KeyW', 80); await key('KeyS', 120);   // 表示を更新
-  o.expect('購入可', await ev(() => upgUi.list.children[0].querySelector('.st').textContent), '購入可');
-  const xpB = (await save()).xp;
-  await key('KeyF', 60); await key('KeyF', 60); await key('KeyF', 60); await key('Enter', 60);
-  o.expect('連打しても 10,000 だけ減る', (await save()).xp, xpB - 10000);
-  o.expect('装着の演出中', await ev(() => UPG.bench.anim && UPG.bench.anim.kind), 'install');
-  o.expect('演出中はロボットアームが動く', await ev(() => !!UPG.benchProp.arms[1].target), true);
-  await o.waitFor(() => !UPG.bench.anim, 4000);
-  o.expect('購入済・頭に部品が付く', await ev(() => [UPG.save.owned.jetpack, UPG.benchProp.parts.jetpack.visible, upgUi.list.children[0].querySelector('.st').textContent]), [true, true, '購入済']);
-  await key('KeyF', 300);
-  o.expect('買ってある物は二重に買えない', (await save()).xp, xpB - 10000);
-  // ビームとバルカンも買う（最初の頭スキルが E に入る）
-  await key('KeyS', 100); await key('KeyF', 100); await o.waitFor(() => !UPG.bench.anim, 4000);
-  await key('KeyS', 100); await key('KeyF', 100); await o.waitFor(() => !UPG.bench.anim, 4000);
-  o.expect('3つとも購入・E にはビーム', await ev(() => [UPG.save.owned.beam, UPG.save.owned.vulcan, UPG.save.headSkill]), [true, true, 'beam']);
-  o.expect('XP 残高', (await save()).xp, xpB - 40000);
-  await key('KeyF', 300);
-  o.expect('バルカンを E に割り当て（無料）', [await ev(() => UPG.save.headSkill), (await save()).xp], ['vulcan', xpB - 40000]);
-  o.expect('同時には装備できない（E は1つ）', await ev(() => UPG.save.headSkill), 'vulcan');
-  await key('KeyW', 100); await key('KeyF', 300);
-  o.expect('ビームに戻す', await ev(() => UPG.save.headSkill), 'beam');
-  o.expect('装備中の頭スキルが本体の画面に出る', await ev(() => { UPG.bench.tab = 0; upgRenderPanel(); return upgUi.info.textContent.indexOf('頭スキル（E）： 目からビーム') >= 0; }), true);
-  await closeBench();
-
-  /* ================= Test C：頭スキル（人間・ライジング・頭モード） ================= */
-  await key('KeyG', 400);
-  const beamTest = async (mode) => {
-    await ev(() => { UPG.beam.cd = 0; UPG.beam.spent = false; });
-    await enemyAhead(4);
-    await aimCam();
-    const hp0 = await ev(() => window.__en.hp);
-    await page.keyboard.down('KeyE');
-    await o.waitFor(() => UPG.beam.on, 1500);
-    await wait(500);
-    const mid = await ev(() => [UPG.beam.on, window.__en.hp]);
-    await page.keyboard.up('KeyE');
-    await wait(120);
-    const after = await ev(() => [UPG.beam.on, UPG.beam.cd > 29, window.__en.hp]);
-    o.expect(mode + '：E でビームが出る', mid[0], true);
-    o.expectTrue(mode + '：敵の HP が減る', mid[1] < hp0, [hp0, mid[1]]);
-    o.expect(mode + '：E を離すと止まり、クールタイムに入る', [after[0], after[1]], [false, true]);
-    await wait(300);
-    o.expect(mode + '：止めたあとは HP が減らない', await ev(() => window.__en.hp), after[2]);
-  };
-  const vulcanTest = async (mode) => {
-    await enemyAhead(4);
-    await aimCam();
-    const before = await ev(() => [window.__en.hp, window.__en.stun]);
-    await page.keyboard.down('KeyE');
-    await wait(350);
-    const mid = await ev(() => [UPG.vulcan.on, window.__en.hp, window.__en.stun, UPG.vulcan.shots]);
-    await page.keyboard.up('KeyE');
-    await wait(150);
-    const s1 = await ev(() => UPG.vulcan.shots);
-    await wait(250);
-    o.expect(mode + '：E でバルカンが連射', mid[0], true);
-    o.expectTrue(mode + '：スタン値が増える', mid[2] > before[1], [before[1], mid[2]]);
-    o.expect(mode + '：HP は減らない', mid[1], before[0]);
-    o.expect(mode + '：E を離すと止まる', [await ev(() => UPG.vulcan.on), await ev(() => UPG.vulcan.shots)], [false, s1]);
-  };
-  const rising = async () => { await page.keyboard.down('KeyQ'); await o.waitFor(() => state === 'RISING', 4000); await wait(200); };
-  const unrise = async () => { await page.keyboard.up('KeyQ'); await o.waitFor(() => state === 'HUMAN', 4000); await wait(200); };
-  const toHead = async () => { await page.keyboard.down('KeyQ'); await o.waitFor(() => state === 'RISING', 4000); await key('Space', 200); await page.keyboard.up('KeyQ'); await o.waitFor(() => state === 'HEAD', 4000); await wait(400); };
-
-  o.section('C：ビーム（人間・ライジング・頭モード）');
-  await beamTest('人間');
-  await ev(() => { window.__en.hp = window.__en.maxHp; });
-  await page.keyboard.down('KeyE'); await wait(400); await page.keyboard.up('KeyE');
-  o.expect('クールタイム中は出ない', await ev(() => [UPG.beam.on, window.__en.hp === window.__en.maxHp]), [false, true]);
-  const cd1 = await ev(() => UPG.beam.cd);
-  await rising();
-  o.expectTrue('ライジングしてもクールタイムはリセットされない', await ev(() => UPG.beam.cd) <= cd1 && await ev(() => UPG.beam.cd) > 25);
-  await beamTest('ライジング');
-  await unrise();
+  await ev(() => BKUpg.reset());          // ここまでの移動で拾った分を戻す（機械の前などに立つと拾うため）
+  await frames(2);
+  const orbInfo = await ev(() => { const L = STG.L; return { n: L.xpOrbs.length, sum: L.xpOrbs.reduce((a, q) => a + q.xp, 0), vis: L.xpOrbs.filter((q) => q.g.visible).length,
+    walk: L.xpOrbs.every((q) => stageWalkable(q.g.position.x, q.g.position.z, true)) }; });
+  o.expect('100個・合計 10,000XP・全部見えている・歩ける場所にある', orbInfo, { n: 100, sum: 10000, vis: 100, walk: true });
+  o.expect('9品の合計価格は 5,000XP（全部買える）', await ev(() => UPG_ITEMS.reduce((a, i) => a + i.price, 0)), 5000);
+  const bob0 = await ev(() => [STG.L.xpOrbs[0].core.rotation.y, STG.L.xpOrbs[0].g.position.y]);
+  await wait(300);
+  o.expect('浮いて回っている', await ev((b) => [STG.L.xpOrbs[0].core.rotation.y !== b[0], STG.L.xpOrbs[0].g.position.y !== b[1]], bob0), [true, true]);
+  // 人間：南の列を歩いて連続で取る（インタラクト不要）
+  await tp(-4.6, 5.0, -90, 0);
+  await hold('KeyW', 1500);
+  const got1 = await ev(() => (UPG.save.collected.safe || []).length);
+  o.expectTrue('人間モード：歩くだけで連続して取れる（4個以上）', got1 >= 4, got1);
+  o.expect('1個 100XP', (await save()).xp, got1 * 100);
+  o.expect('取った塊は消える・重複なし', await ev(() => { const c = UPG.save.collected.safe; return [new Set(c).size === c.length, STG.L.xpOrbs.filter((q) => q.got).every((q) => !q.g.visible)]; }), [true, true]);
+  o.expect('取得の表示（+XP）', await ev(() => [!upgUi.toast.classList.contains('hidden'), upgUi.toast.querySelector('b').textContent.indexOf('XP') > 0]), [true, true]);
+  // 取った場所に立っても、もう取れない
+  const xpNow = (await save()).xp;
+  const gotPos = await ev(() => STG.L.xpOrbs.filter((q) => q.got).map((q) => [q.g.position.x, q.g.position.z]));
+  for (const [x, z] of gotPos) { await ev(([x, z]) => { playerPos.set(x, 0, z); }, [x, z]); await frames(2); }
+  o.expect('取った塊は二度と取れない（XP が増えない）', (await save()).xp, xpNow);
+  // 頭モード：西の列を進んで取る
+  await tp(-4.9, -5.6, 180, 0);
   await toHead();
-  await beamTest('頭モード');
-  o.expect('頭モード：ビームの見た目（目からの光）', await ev(() => UPG.beam.fx.outer.length), 2);
-  await ev(() => { stageEnterArea('safe'); });
-  await o.waitFor(() => !STG.fade && STG.area === 'safe', 10000);
-  await key('KeyG', 400);
-
-  o.section('C：バルカン（人間・ライジング・頭モード）');
-  await ev(() => { UPG.save.headSkill = 'vulcan'; });
-  await vulcanTest('人間');
-  await rising(); await vulcanTest('ライジング'); await unrise();
-  await toHead(); await vulcanTest('頭モード');
-  await key('KeyG', 400);
-
-  o.section('C：割り当てた方だけ・Q のライジング・腕がなくても使える');
-  await ev(() => { UPG.save.headSkill = 'vulcan'; UPG.beam.cd = 0; UPG.beam.spent = false; });
-  await enemyAhead(4);
-  await page.keyboard.down('KeyE'); await wait(300);
-  o.expect('バルカンを割り当てているとビームは出ない', await ev(() => [UPG.beam.on, UPG.vulcan.on]), [false, true]);
-  await page.keyboard.down('KeyQ'); await o.waitFor(() => state === 'RISING', 4000);
-  o.expect('E を押したままでも Q でライジングできる', await ev(() => state), 'RISING');
-  await page.keyboard.up('KeyQ'); await o.waitFor(() => state === 'HUMAN', 4000);
-  await page.keyboard.up('KeyE'); await wait(200);
-  await ev(() => { damageArm('LEFT', 999); damageArm('RIGHT', 999); });
-  o.expect('両腕がない', await ev(() => [player.arms.LEFT.lost, player.arms.RIGHT.lost]), [true, true]);
-  await vulcanTest('両腕なし（人間）');
-  await ev(() => { UPG.save.headSkill = 'beam'; });
-  await beamTest('両腕なし（人間）');
-  await key('KeyG', 400);
-
-  /* ================= Test D：ジェットパック ================= */
-  o.section('D：ジェットパック');
-  const airTime = async () => {
-    await toHead();
-    await page.keyboard.down('Space');
-    const t0 = Date.now();
-    let maxH = 0;
-    await wait(100);
-    while (Date.now() - t0 < 4000) {
-      const [g, h] = await ev(() => [headGrounded, headH]);
-      maxH = Math.max(maxH, h);
-      if (g && Date.now() - t0 > 200) break;
-      await wait(40);
-    }
-    const t = Date.now() - t0;
-    await page.keyboard.up('Space');
-    await wait(300);
-    return { t, maxH };
-  };
-  await ev(() => { UPG.save.owned.jetpack = false; });
-  const a0 = await airTime();
-  o.expectTrue('未購入：長押ししても普通のジャンプ（滞空 1 秒未満）', a0.t < 1000, a0);
-  await key('KeyG', 400);
-  await ev(() => { UPG.save.owned.jetpack = true; UPG.jet.fuel = UPG_CFG.jet.fuel; });
-  const a1 = await airTime();
-  o.expectTrue('購入後：跳んでから長押しで飛ぶ（滞空が長い）', a1.t > 1500, a1);
-  o.expectTrue('燃料が切れると落ちる（無限には飛べない）', a1.t < 3800, a1);
-  o.expect('燃料を使い切った', await ev(() => UPG.jet.fuel < 0.3), true);
-  await wait(2500);
-  o.expect('地上で燃料が回復する', await ev(() => UPG.jet.fuel > 1.0), true);
-  o.expect('人間モードではジェットパックは関係ない（Space はキック）', await ev(() => { state; return UPG.jet.flying; }), false);
-  await key('KeyG', 400);
-
-  /* ================= Test E：チップ ================= */
-  o.section('E：チップを拾う（1-1 の隠し部屋）');
-  await ev(() => { stageEnterArea('1-1'); });
-  await o.waitFor(() => !STG.fade && STG.area === '1-1', 10000);
-  await ev(() => { for (const id in STG.enc) STG.enc[id].state = 'cleared'; });
-  await tp(-6.8, -55.6, 180, -25);
-  o.expect('チップが置いてある', await ev(() => STG.L.chipPickups.map((c) => [c.chip, c.g.visible])), [['adrenaline', true]]);
-  o.expect('F で拾うプロンプト', await pickLabel('チップを回収する（アドレナリン）'), 'チップを回収する（アドレナリン）');
-  await key('KeyF', 300);
-  o.expect('所持品に入る・保存される', [await ev(() => UPG.save.chipsOwned), (await save()).collected], [['adrenaline'], { '1-1': ['chip-hr1'] }]);
-  await wait(200);
-  o.expect('拾ったら消える', await ev(() => STG.L.chipPickups[0].g.visible), false);
+  const c0 = await ev(() => UPG.save.collected.safe.length);
+  await ev(() => { playerPos.set(STG.L.X(-4.9), 0, STG.L.Z(-5.6)); yaw = Math.PI; });
+  await hold('KeyW', 1800);
+  const c1 = await ev(() => UPG.save.collected.safe.length);
+  o.expectTrue('頭モード：転がって連続で取れる（3個以上）', c1 - c0 >= 3, [c0, c1]);
   await toSafe();
-  await ev(() => { stageEnterArea('1-1'); });
-  await o.waitFor(() => !STG.fade && STG.area === '1-1', 10000);
-  await ev(() => { for (const id in STG.enc) STG.enc[id].state = 'cleared'; });
-  await tp(-6.8, -55.6, 180, -25); await wait(400);
-  o.expect('入り直しても同じチップは出ない（無限に取れない）', [await ev(() => STG.L.chipPickups[0].g.visible), await pickLabel(null)], [false, null]);
-  // 1-2 のチップ（オキシトシン・セロトニン）
-  await ev(() => { stageEnterArea('1-2'); });
-  await o.waitFor(() => !STG.fade && STG.area === '1-2', 10000);
-  await ev(() => { for (const id in STG.enc) STG.enc[id].state = 'cleared'; });
-  await tp(8.4, -4.0, 180, -25);
-  await pickLabel('チップを回収する（オキシトシン）'); await key('KeyF', 200);
-  await tp(-35.4, -11.2, 0, -25);
-  await pickLabel('チップを回収する（セロトニン）'); await key('KeyF', 200);
-  o.expect('3種類とも回収', await ev(() => UPG.save.chipsOwned.slice().sort()), ['adrenaline', 'oxytocin', 'serotonin']);
+  // 残りも実際に触れて取る（その場へ移動して数フレーム待つ。XP を直接足さない）
+  const left = await ev(() => STG.L.xpOrbs.filter((q) => !q.got).map((q) => [q.g.position.x, q.g.position.z]));
+  for (const [x, z] of left) { await ev(([x, z]) => { playerPos.set(x, 0, z); }, [x, z]); await frames(2); }
+  o.expect('100個すべて拾って 10,000XP', [await ev(() => UPG.save.collected.safe.length), (await save()).xp], [100, 10000]);
+  o.expect('塊は全部消えた', await ev(() => STG.L.xpOrbs.filter((q) => q.g.visible).length), 0);
   await toSafe();
+  o.expect('入り直しても塊は出ない（無限に取れない）', await ev(() => STG.L.xpOrbs.filter((q) => q.g.visible).length), 0);
 
-  o.section('E：アップグレード台で装着（最大2枚）');
+  o.section('B：購入（確認・いいえ・XP不足・二重購入の防止・XP の減る表示）');
+  await ev(() => { UPG.save.xp = 300; upgSave(); });
+  await toList('part');
+  await selectItem('megabeam');
+  o.expect('一覧：XP不足の表示', await ev(() => benchStatus(UPG_ITEM.megabeam).tag), 'XP不足');
+  await key('KeyF', 150);
+  o.expect('XP不足では確認に進まない・理由が出る', [await scr(), await ev(() => BENCH.open.note && BENCH.open.note.text.indexOf('XPが足りません') >= 0), (await save()).xp], ['list', true, 300]);
+  await ev(() => { UPG.save.xp = 10000; upgSave(); });
+  await key('KeyF', 150);
+  o.expect('購入確認：最初は「いいえ」', [await scr(), await ev(() => BENCH.open.confirmYes)], ['confirm', false]);
+  await key('KeyF', 150);
+  o.expect('いいえ → 一覧へ・買わない', [await scr(), await ev(() => upgOwned('megabeam')), (await save()).xp], ['list', false, 10000]);
+  await key('KeyF', 120); await rclick();
+  o.expect('確認で右クリック → いいえ', [await scr(), await ev(() => upgOwned('megabeam'))], ['list', false]);
+  const idxBefore = await ev(() => BENCH.open.listIdx.part);
+  await key('KeyF', 120); await key('KeyW', 80);
+  o.expect('W で「はい」', await ev(() => BENCH.open.confirmYes), true);
+  await key('KeyF', 40);
+  const mid = await ev(() => [UPG.save.xp, BENCH.open.xpShown, !!BENCH.open.flash, BENCH.open.screen]);
+  o.expect('はい → すぐに実際の XP は減る・「購入完了」・一覧に戻る', [mid[0], mid[2], mid[3]], [9200, true, 'list']);
+  o.expectTrue('表示の XP はアニメーションで減っていく（途中の値）', mid[1] > 9200 && mid[1] <= 10000, mid[1]);
+  o.expect('一覧と選択位置はそのまま', await ev(() => BENCH.open.listIdx.part), idxBefore);
+  await wait(900);
+  o.expect('アニメーションが終わると表示も 9,200', await ev(() => [BENCH.open.xpShown, benchUi.xp.textContent]), [9200, '9,200']);
+  o.expect('購入しただけでは装着されない（所持品）', await ev(() => [upgOwned('megabeam'), upgEquipped('megabeam'), UPG.save.parts.headAction]), [true, false, null]);
+  o.expect('購入済みは一覧に残り「購入済」', await ev(() => [benchListItems('part').length, benchStatus(UPG_ITEM.megabeam).tag]), [4, '購入済']);
+  await key('KeyF', 150);
+  o.expect('購入済みはもう買えない（確認にも進まない）', [await scr(), (await save()).xp, await ev(() => BENCH.open.note.text)], ['list', 9200, '購入済みです']);
+  // 連打：確認で「はい」を決めたあと F を何度押しても1回分しか減らない
+  await selectItem('vulcan');
+  await key('KeyF', 60); await key('KeyW', 40);
+  await page.keyboard.press('KeyF'); await page.keyboard.press('KeyF'); await page.keyboard.press('KeyF'); await page.keyboard.press('Enter'); await wait(200);
+  o.expect('連打しても二重に買わない（500 だけ減る）', [(await save()).xp, await ev(() => upgOwned('vulcan'))], [8700, true]);
+  // アニメーションの途中で終了しても結果は失われない
+  await selectItem('jetpack'); await key('KeyF', 60); await key('KeyW', 40); await key('KeyF', 30);
+  await esc();
+  o.expect('XP が減る途中で終了しても購入は残る', [(await save()).xp, await ev(() => upgOwned('jetpack'))], [8100, true]);
   await openBench();
-  await benchSelect(2, 0);
-  await key('KeyF', 100); await o.waitFor(() => !UPG.bench.anim, 3000);
-  await key('KeyS', 100); await key('KeyF', 100); await o.waitFor(() => !UPG.bench.anim, 3000);
-  o.expect('2枚装着（スロットにチップが見える）', await ev(() => [UPG.save.chipsEquipped, UPG.benchProp.parts.slots.userData.chips.map((c) => c.chip.visible)]), [['adrenaline', 'oxytocin'], [true, true]]);
-  await key('KeyS', 100); await key('KeyF', 300);
-  o.expect('3枚目は付けられない', await ev(() => [UPG.save.chipsEquipped, upgUi.msg.textContent.indexOf('スロットが空いていません') >= 0]), [['adrenaline', 'oxytocin'], true]);
-  o.expect('同じチップを2枠に付けられない', await ev(() => upgEquipChip('adrenaline')), 'already');
-  await closeBench();
+  o.expect('開き直すと表示は実際の XP', await ev(() => [BENCH.open.xpShown, benchUi.xp.textContent]), [8100, '8,100']);
+  await toList('part'); await buy('ironlegs');
+  await toList('chip');
+  for (const id of ['dopamine', 'adrenaline', 'neural', 'coagulant', 'limiter']) await buy(id);
+  o.expect('9品すべて購入（拾った XP だけで）', [await ev(() => UPG_ITEMS.every((i) => upgOwned(i.id))), (await save()).xp], [true, 5000]);
+  o.expect('何も装着されていない', await ev(() => [UPG.save.chips.length, Object.values(UPG.save.parts).filter(Boolean).length]), [0, 0]);
+  await esc();
 
-  o.section('E：アドレナリン（体・腕の HP が低いほど攻撃力が上がる）');
+  /* ================= C：チップ ================= */
+  o.section('C：チップのドラッグ＆ドロップ（頭の好きな場所・法線・刺さる演出）');
+  await toModify();
+  o.expect('所持品の欄に9品・チップの数', await ev(() => [benchUi.invList.children.length, benchUi.chipCount.textContent]), [9, 'チップ 0 / 2']);
+  o.expect('チップの見た目は全部違う形', await ev(() => { const ms = UPG_ITEMS.filter((i) => i.category === 'chip').map((i) => i.model); return new Set(ms).size === ms.length && ms.every((m) => typeof UPG_MODELS[m] === 'function'); }), true);
+  await dragFromList('dopamine', await headScreen([0.06, 0.2, -0.08]), false);
+  o.expect('頭の上：置ける（プレビューあり）', await dragState(), { id: 'dopamine', from: 'list', place: true, reason: null, swap: null, snap: false });
+  o.expect('プレビューは半透明', await ev(() => { let t = true; BENCH.open.mod.drag.ghost.traverse((q) => { if (q.isMesh && !q.material.transparent) t = false; }); return t; }), true);
+  await btn('mouseup', 0); await frames(2);
+  o.expect('離すと装着・刺さる演出が始まる', [await chipIds(), await ev(() => BENCH.open.mod.anims.some((a) => a.kind === 'insert'))], [['dopamine'], true]);
+  await settle();
+  const e1 = await ev(() => { const e = upgChipEntry('dopamine'); const p = new THREE.Vector3().fromArray(e.p); const up = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion().fromArray(e.q)); return [+p.length().toFixed(3), +up.dot(p.clone().normalize()).toFixed(3)]; });
+  o.expect('頭の表面（根元は少し埋まる）・向きは面の法線', e1, [0.236, 1]);
+  await dragFromList('adrenaline', await headScreen([-0.2, 0.0, -0.1]));
+  await settle();
+  o.expect('別の場所（こめかみ）にも刺せる', await chipIds(), ['dopamine', 'adrenaline']);
+  o.expect('位置は頭基準で保存（2つは別の場所）', await ev(() => { const a = upgChipEntry('dopamine').p, b = upgChipEntry('adrenaline').p; return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 0.1; }), true);
+  o.expect('見た目も頭に付いている', await ev(() => Object.keys(benchItems().chips).sort()), ['adrenaline', 'dopamine']);
+  o.expect('欄に「装着中」', await ev(() => [...benchUi.invList.children].filter((li) => li.classList.contains('eq')).map((li) => li.dataset.id).sort()), ['adrenaline', 'dopamine']);
+  await dragFromList('neural', await headScreen([0.2, 0.0, -0.1]), false);
+  o.expect('3個目：上限で置けない（理由）', await dragState(), { id: 'neural', from: 'list', place: false, reason: 'limit', swap: null, snap: false });
+  await frames(2);
+  o.expect('上限の案内', await ev(() => benchUi.msg.textContent.indexOf('2個まで') >= 0), true);
+  await btn('mouseup', 0); await settle();
+  o.expect('3個目は付かない（所持品に戻る）', await chipIds(), ['dopamine', 'adrenaline']);
+  await dragFromList('neural', await chipScreen('dopamine', 1.08), false);
+  o.expect('付いているチップに重ねる → 入れ替えの候補（ハイライト）', await dragState(), { id: 'neural', from: 'list', place: false, reason: null, swap: 'dopamine', snap: false });
+  await btn('mouseup', 0); await frames(2);
+  o.expect('入れ替え：古いチップは所持品へ飛んでいく', await ev(() => BENCH.open.mod.anims.some((a) => a.kind === 'popOut')), true);
+  await settle();
+  o.expect('入れ替わった（ドーパミンは所持品）', [await chipIds(), await ev(() => upgEquipped('dopamine'))], [['adrenaline', 'neural'], false]);
+  o.expect('チップの数の表示', await ev(() => benchUi.chipCount.textContent), 'チップ 2 / 2');
+  o.expect('同じチップは2つ付かない', await ev(() => { upgPlaceChip('neural', [0, 0.236, 0], [0, 0, 0, 1]); return UPG.save.chips.filter((c) => c.id === 'neural').length; }), 1);
+  await ev(() => { const e = upgChipEntry('neural'); });
+  // 上限はデータで増やせる（物語で解放）
+  await ev(() => { UPG.save.chipLimitBonus = 1; upgSave(); });
+  await dragFromList('coagulant', await headScreen([0.0, 0.12, 0.2]));
+  await settle();
+  o.expect('上限を増やすと3個目が付く（固定値ではない）', [await chipIds(), await ev(() => benchUi.chipCount.textContent)], [['adrenaline', 'neural', 'coagulant'], 'チップ 3 / 3']);
+  await dragFromList('limiter', await chipScreen('coagulant', 1.0), false);
+  const near = await dragState();
+  o.expectTrue('ほかのチップのすぐ横は不可（入れ替えか近すぎ）', near.swap === 'coagulant' || near.reason === 'near' || near.reason === 'limit', near);
+  await rclick(); await settle();
+  o.expect('右クリックでドラッグを取り消し（変化なし）', await chipIds(), ['adrenaline', 'neural', 'coagulant']);
+  await ev(() => { UPG.save.chipLimitBonus = 0; upgRemoveChip('coagulant'); });
+  // A/D で回す
+  const w0 = await ev(() => { const v = new THREE.Vector3(); benchObjOf('adrenaline').getWorldPosition(v); return v.toArray(); });
+  await hold('KeyD', 500); await frames(2);
+  const w1 = await ev(() => { const v = new THREE.Vector3(); benchObjOf('adrenaline').getWorldPosition(v); return v.toArray(); });
+  o.expectTrue('D で頭が回る（チップも一緒に動く）', Math.hypot(w0[0] - w1[0], w0[1] - w1[1], w0[2] - w1[2]) > 0.05, [w0, w1]);
+  o.expect('回しても保存の位置（頭基準）は変わらない', await ev(() => { const e = upgChipEntry('adrenaline'); return benchObjOf('adrenaline').position.distanceTo(new THREE.Vector3().fromArray(e.p)) < 1e-6; }), true);
+  await hold('KeyA', 500); await frames(2);
+
+  /* ================= D：改造パーツ ================= */
+  o.section('D：改造パーツ（対応する取り付け位置だけ光る・吸着・排他）');
+  const far = await headScreen([0, -0.5, -0.1]);
+  await dragFromList('vulcan', [far[0] - 250, far[1] - 40], false);
+  o.expect('ドラッグ中：バルカン砲の取り付け位置だけ光る', await ev(() => Object.keys(BENCH.prop.markers).filter((k) => BENCH.prop.markers[k].visible)), ['vulcan']);
+  o.expect('遠いと吸着しない', (await dragState()).snap, false);
+  await btn('mouseup', 0); await settle();
+  o.expect('取り付け位置以外で離すと付かない（欄へ戻る・印も消える）', [await ev(() => upgEquipped('vulcan')), await ev(() => Object.keys(BENCH.prop.markers).filter((k) => BENCH.prop.markers[k].visible))], [false, []]);
+  const vs = await partScreen('vulcan');
+  await dragFromList('vulcan', [vs[0] - 60, vs[1] + 40], false);
+  o.expect('近づけると吸着（広めの範囲）', (await dragState()).snap, true);
+  await btn('mouseup', 0); await frames(2);
+  o.expect('機械的な装着の演出', await ev(() => BENCH.open.mod.anims.some((a) => a.kind === 'attach')), true);
+  await settle();
+  o.expect('バルカン砲：頭部特殊アクション(E)', await ev(() => UPG.save.parts), { headAction: 'vulcan', jump: null, headAttack: null });
+  o.expect('パーツと干渉するチップ（こめかみのアドレナリン）は所持品に戻る', [await chipIds(), await ev(() => upgOwned('adrenaline'))], [['neural'], true]);
+  o.expect('付く位置と向きはデータの anchor', await ev(() => { const m = benchObjOf('vulcan'); return [m.position.toArray().map((v) => +v.toFixed(3)), m.rotation.toArray().slice(0, 3)]; }), [[0, 0.06, -0.02], [0, 0, 0]]);
+  await dragFromList('megabeam', await partScreen('megabeam'));
+  await settle();
+  o.expect('メガビームを付けるとバルカン砲は自動で外れて所持品へ', await ev(() => [UPG.save.parts.headAction, upgEquipped('vulcan'), upgOwned('vulcan'), !!benchObjOf('vulcan')]), ['megabeam', false, true, false]);
+  await dragFromList('jetpack', await partScreen('jetpack'));
+  await settle();
+  await dragFromList('ironlegs', await partScreen('ironlegs'));
+  await settle();
+  o.expect('ジェットパック・鉄の足はメガビームと同時に付く', await ev(() => UPG.save.parts), { headAction: 'megabeam', jump: 'jetpack', headAttack: 'ironlegs' });
+  await dragFromList('adrenaline', await headScreen([-0.15, 0.17, 0.05])); await settle();
+  o.expect('干渉しない場所ならパーツと一緒にチップも付く', await chipIds(), ['neural', 'adrenaline']);
+  await ev(() => upgRemoveChip('neural'));
+  await dragFromList('neural', await headScreen([0, -0.02, 0.235]), false);
+  o.expect('ジェットパックの場所にはチップを刺せない（干渉）', (await dragState()).reason, 'part');
+  await btn('mouseup', 0); await settle();
+  o.expect('干渉する場所では付かない', await chipIds(), ['adrenaline']);
+
+  /* ================= E：取り外し（直接掴んで引き抜く） ================= */
+  o.section('E：付いている物を掴んで引き抜く（抵抗・しきい値・抜ける・所持品へ）');
+  await dragFromList('neural', await headScreen([0.15, 0.17, -0.08]));
+  await settle();
+  const ns = await chipScreen('neural', 1.06);
+  await moveTo(ns[0], ns[1]); await frames(2);
+  o.expect('カーソルを合わせるとハイライト', await ev(() => [BENCH.open.mod.hover, (() => { let h = false; benchObjOf('neural').traverse((q) => { if (q.isMesh && q.material.emissive && q.material.emissive.getHex() !== (q.userData.baseEm || 0)) h = true; }); return h; })()]), [{ type: 'head', id: 'neural' }, true]);
+  await btn('mousedown', 0);
+  o.expect('掴む', await ev(() => BENCH.open.mod.pull && BENCH.open.mod.pull.id), 'neural');
+  const th = await ev(() => BENCH.open.mod.pull.threshold);
+  await moveTo(ns[0] + th * 0.35, ns[1] - th * 0.2, 4);
+  const off1 = await ev(() => { const p = BENCH.open.mod.pull; return +p.obj.position.distanceTo(p.base).toFixed(4); });
+  await moveTo(ns[0] + th * 0.75, ns[1] - th * 0.4, 4);
+  const off2 = await ev(() => { const p = BENCH.open.mod.pull; return +p.obj.position.distanceTo(p.base).toFixed(4); });
+  o.expectTrue('引くと少しずつ浮く（抵抗で頭打ち）', off1 > 0.005 && off2 > off1 && off2 < 0.06 && off2 < off1 * 2.4, [off1, off2]);
+  o.expect('しきい値の手前ではまだ付いている', [await ev(() => !!BENCH.open.mod.pull), await chipIds()], [true, ['adrenaline', 'neural']]);
+  await btn('mouseup', 0); await frames(2);
+  o.expect('途中で離すと元に戻る（バネの演出）', [await ev(() => BENCH.open.mod.anims.some((a) => a.kind === 'spring')), await chipIds()], [true, ['adrenaline', 'neural']]);
+  await settle();
+  o.expect('元の位置に戻った', await ev(() => { const m = benchObjOf('neural'), e = upgChipEntry('neural'); return m.position.distanceTo(new THREE.Vector3().fromArray(e.p)) < 1e-6; }), true);
+  await moveTo(ns[0], ns[1]); await btn('mousedown', 0);
+  await moveTo(ns[0] + th * 1.3, ns[1] - th * 0.4, 8);
+  o.expect('しきい値を超えると抜けてカーソルに付く（頭の見た目は消える・セーブはまだ）', await ev(() => { const m = BENCH.open.mod; return [!!m.pull, m.drag && m.drag.from, benchObjOf('neural').visible, UPG.save.chips.map((c) => c.id)]; }), [false, 'head', false, ['adrenaline', 'neural']]);
+  o.expect('抜けた瞬間：血・揺れ', await ev(() => [_drops.some((d) => d.life > 0), BENCH.open.mod.jolt > 0]), [true, true]);
+  const rp = await rowPos('neural');
+  await moveTo(rp[0], rp[1]); await btn('mouseup', 0); await frames(2);
+  o.expect('所持品の欄で離すと外れる', [await chipIds(), await ev(() => upgOwned('neural') && !upgEquipped('neural'))], [['adrenaline'], true]);
+  await settle();
+  // 抜いて、何もない所で離す → 元の場所へ戻る
+  const as = await chipScreen('adrenaline', 1.06);
+  await moveTo(as[0], as[1]); await btn('mousedown', 0);
+  await moveTo(as[0] - th * 1.4, as[1] - th * 0.5, 8);
+  await moveTo(await ev(() => Math.round(innerWidth * 0.5)), 30, 6);
+  await btn('mouseup', 0); await frames(2);
+  o.expect('無効な場所で離すと元の場所へ戻る（外れない）', [await chipIds(), await ev(() => BENCH.open.mod.anims.some((a) => a.kind === 'return'))], [['adrenaline'], true]);
+  await settle();
+  o.expect('戻ったあと見た目も付いている', await ev(() => benchObjOf('adrenaline').visible), true);
+  // 抜いて別の場所へ刺し直す
+  const p0 = await ev(() => upgChipEntry('adrenaline').p.slice());
+  const as1 = await chipScreen('adrenaline', 1.06);
+  await moveTo(as1[0], as1[1]); await btn('mousedown', 0);
+  await moveTo(as1[0] - th * 1.4, as1[1], 8);
+  const to1 = await headScreen([0.1, 0.18, -0.1]);
+  await moveTo(to1[0], to1[1], 6);
+  await btn('mouseup', 0); await settle();
+  o.expect('抜いて別の場所に刺し直せる（移動）', await ev((p0) => { const p = upgChipEntry('adrenaline').p; return [UPG.save.chips.length, Math.hypot(p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]) > 0.05]; }, p0), [1, true]);
+  // 右クリックで引き抜きを取り消す
+  const as2 = await chipScreen('adrenaline', 1.06);
+  await moveTo(as2[0], as2[1]); await btn('mousedown', 0); await moveTo(as2[0] + th * 0.5, as2[1], 3);
+  await btn('mousedown', 2); await btn('mouseup', 2); await btn('mouseup', 0); await settle();
+  o.expect('右クリックで引き抜きを取り消し', [await chipIds(), await ev(() => !BENCH.open.mod.pull && benchObjOf('adrenaline').visible)], [['adrenaline'], true]);
+  // パーツも引き抜ける（しきい値は重め）。ジェットパックは後頭部なので D で頭を回して見る
+  await page.keyboard.down('KeyD'); await o.waitFor(() => BENCH.open.mod.spin > 2.6, 4000); await page.keyboard.up('KeyD'); await frames(2);
+  const js = await partScreen('jetpack');
+  await moveTo(js[0], js[1]); await frames(2);
+  const hovJ = await ev(() => BENCH.open.mod.hover);
+  o.expect('パーツにもカーソルが合う', hovJ && hovJ.id, 'jetpack');
+  await btn('mousedown', 0);
+  const thJ = await ev(() => BENCH.open.mod.pull.threshold);
+  o.expectTrue('パーツの引き抜きはチップより重い', thJ > th, [th, thJ]);
+  await moveTo(js[0] + thJ * 1.3, js[1], 8);
+  const rj = await rowPos('jetpack');
+  await moveTo(rj[0], rj[1]); await btn('mouseup', 0); await settle();
+  o.expect('ジェットパックを外した', await ev(() => UPG.save.parts.jump), null);
+  await page.keyboard.down('KeyA'); await o.waitFor(() => BENCH.open.mod.spin < 0.2, 4000); await page.keyboard.up('KeyA'); await frames(2);
+  // Esc（ロック解除）をドラッグの途中で → 何も変わらずに終わる
+  const before = await save();
+  await dragFromList('jetpack', await partScreen('jetpack'), false);
+  await esc();
+  o.expect('ドラッグ中に Esc：機械が閉じる・セーブは変わらない・複製は残らない', [await ev(() => !!BENCH.open), await save(), await ghosts()], [false, before, 0]);
+  await toModify();
+  const as3 = await chipScreen('adrenaline', 1.06);
+  await moveTo(as3[0], as3[1]); await btn('mousedown', 0); await moveTo(as3[0] - th * 1.4, as3[1], 8);
+  o.expect('（引き抜いた状態）', await ev(() => BENCH.open.mod.drag && BENCH.open.mod.drag.from), 'head');
+  await esc();
+  o.expect('引き抜いた途中で Esc：チップは頭に残る', [await save(), await ghosts()], [before, 0]);
+  // 素早く何度も付け替えても、無くなったり増えたりしない
+  await toModify();
+  for (let k = 0; k < 3; k++) {
+    await dragFromList('vulcan', await partScreen('vulcan'));
+    await dragFromList('megabeam', await partScreen('megabeam'));
+    await dragFromList('dopamine', await chipScreen('adrenaline', 1.06));
+    await dragFromList('adrenaline', await chipScreen('dopamine', 1.06));
+  }
+  await settle();
+  o.expect('素早い付け替え：所持品は9品のまま・装着の重複なし', await ev(() => [UPG_ITEMS.every((i) => upgOwned(i.id)), new Set(UPG.save.chips.map((c) => c.id)).size === UPG.save.chips.length, UPG.save.parts.headAction, UPG.save.chips.map((c) => c.id), benchUi.invList.children.length]), [true, true, 'megabeam', ['adrenaline'], 9]);
+  o.expect('複製（半透明・飛んでいく物）が残っていない', await ghosts(), 0);
+  await esc();
+
+  /* ================= F：効果 ================= */
+  o.section('F：効果（倍率の掛け合わせ・外すと消える・積み上がらない）');
+  const setEq = (ids) => ev((ids) => {
+    UPG.save.chips = []; UPG.save.parts = { headAction: null, jump: null, headAttack: null }; UPG.save.chipLimitBonus = 5;
+    for (const id of ids) BKUpg.equip(id);
+    UPG.save.chipLimitBonus = 0; upgSave();
+    UPG.dopa.hits = 0; UPG.dopa.stage = 0; UPG.neural.t = 0;
+    return [UPG.save.chips.map((c) => c.id), UPG.save.parts];
+  }, ids);
+  const muls = () => ev(() => [upgAttackMul(), upgAttackSpeedMul(), upgMoveMul(), upgDamageTakenMul(), upgBleedMul()].map((v) => +v.toFixed(4)));
   await key('KeyG', 400);
-  const hitFor = (bodyHp, armHp) => ev(([b, a]) => {
-    player.hp = b; player.arms.LEFT = makeArmState(ARM.FIST, { hp: a }); player.arms.RIGHT = makeArmState(ARM.FIST, { hp: a }); updateArmVisuals();
-    const en = window.__en; en.hp = 100; applyDamage(en, 10); return +(100 - en.hp).toFixed(2);
-  }, [bodyHp, armHp]);
+  await setEq([]);
+  o.expect('何も付けていない：全部 1', await muls(), [1, 1, 1, 1, 1]);
+  await setEq(['dopamine']);
   await enemyAhead(4);
-  o.expect('満タンでは等倍（10）', await hitFor(100, 100), 10);
-  o.expect('体50・腕50で 1.4 倍（14）', await hitFor(50, 50), 14);
-  o.expect('体10・腕10で 1.72 倍（17.2）', await hitFor(10, 10), 17.2);
-  o.expect('HP0・腕なしでも計算が壊れない', await ev(() => { player.hp = 0; player.arms.LEFT.lost = player.arms.RIGHT.lost = true; const m = upgAttackMul(); player.hp = 100; return [isFinite(m), +m.toFixed(2)]; }), [true, 1.8]);
-
-  o.section('E：オキシトシン（移動速度↑・被ダメージ↑）');
-  await ev(() => { player.arms.LEFT = makeArmState(ARM.FIST); player.arms.RIGHT = makeArmState(ARM.FIST); updateArmVisuals(); player.hp = 100; });
-  o.expect('移動速度 1.3 倍', await ev(() => +(moveSpeedNow() / CONFIG.moveSpeed).toFixed(2)), 1.3);
-  o.expect('被ダメージ 1.5 倍（10 → 15）', await ev(() => { player.hp = 100; player.guard = false; damagePlayer(10); return 100 - player.hp; }), 15);
-  // 実際に歩いた距離も速い
+  const hits = (n) => ev(async (n) => { for (let i = 0; i < n; i++) { const en = window.__en; en.hp = en.maxHp; applyDamage(en, 1); await new Promise((r) => requestAnimationFrame(r)); } return [UPG.dopa.hits, UPG.dopa.stage]; }, n);
+  o.expect('ドーパミン：9ヒットでは段階0', await hits(9), [9, 0]);
+  o.expect('10ヒットで段階1（攻撃・移動 +10%）', [await hits(1), (await muls()).slice(0, 3)], [[10, 1], [1.1, 1, 1.1]]);
+  await frames(2);
+  o.expect('HUD にヒット数と段階', await ev(() => document.querySelector('#upgBuffs .dopa').textContent), 'ドーパミン10HIT ・ 段階1 ・ 0/10');
+  o.expect('40ヒットでも最大3段階（+30%）', [await hits(30), (await muls()).slice(0, 3)], [[40, 3], [1.3, 1, 1.3]]);
+  o.expect('攻撃力が実際に上がる（10 → 13）', await ev(() => { const en = window.__en; en.hp = 100; applyDamage(en, 10); return +(100 - en.hp).toFixed(2); }), 13);
+  o.expect('同じ敵への同じフレームの2回目は数えない', await ev(() => { const h = UPG.dopa.hits; const en = window.__en; en.hp = en.maxHp; UPG.frame++; applyDamage(en, 1); applyDamage(en, 1); return UPG.dopa.hits - h; }), 1);
+  await ev(() => { player.hp = 100; player.guard = false; damagePlayer(5); player.hp = 100; });
+  o.expect('敵から攻撃を受けるとリセット', [await ev(() => [UPG.dopa.hits, UPG.dopa.stage]), (await muls()).slice(0, 3)], [[0, 0], [1, 1, 1]]);
+  await setEq(['dopamine', 'vulcan']);
+  await enemyAhead(4); await aimCam();
+  await page.keyboard.down('KeyE'); await wait(500); await page.keyboard.up('KeyE'); await wait(100);
+  const vh = await ev(() => [UPG.vulcan.shots, UPG.dopa.hits]);
+  o.expectTrue('バルカン砲の連射も1発ずつヒットに数える', vh[1] >= 4, vh);
+  await ev(() => { UPG.dopa.hits = 12; UPG.dopa.stage = 1; });
+  await toHead();
+  await wait(1200);
+  o.expect('出血ではリセットしない', await ev(() => [UPG.dopa.hits, UPG.dopa.stage, player.hp < 100]), [12, 1, true]);
+  await key('KeyG', 400);
+  await setEq(['adrenaline']);
+  o.expect('アドレナリン：体力100%では無効', await ev(() => { player.hp = 100; return [upgAttackMul(), upgAttackSpeedMul()]; }), [1, 1]);
+  o.expect('人間モードで体力30%以下：攻撃力+30%・攻撃速度+20%', await ev(() => { player.hp = 30; return [+upgAttackMul().toFixed(3), +upgAttackSpeedMul().toFixed(3)]; }), [1.3, 1.2]);
+  await frames(2);
+  o.expect('HUD に発動中', await ev(() => document.querySelector('#upgBuffs .adre').classList.contains('on')), true);
+  const punchT = await ev(async () => {
+    const run = async () => { player.attack = null; player.recoverT = 0; doPunch('LEFT'); let n = 0; while ((player.attack || player.recoverT > 0) && n < 200) { await new Promise((r) => requestAnimationFrame(r)); n++; } return n; };
+    player.hp = 30; const fast = await run(); player.hp = 100; const slow = await run(); return [fast, slow];
+  });
+  o.expectTrue('攻撃速度が実際に上がる（パンチが早く終わる）', punchT[0] < punchT[1], punchT);
+  o.expect('頭モードでは無効（人間モードのみ）', await ev(() => { const s = state; state = S.HEAD; player.hp = 10; const m = upgAttackMul(); state = s; player.hp = 100; return m; }), 1);
+  await setEq(['neural']);
+  o.expect('神経伝達促進：接続前は無効', await muls(), [1, 1, 1, 1, 1]);
+  await ev(() => upgOnBodyConnected());
+  o.expect('体の接続に成功 → 10秒 攻撃速度+30%・移動+30%', [await ev(() => +UPG.neural.t.toFixed(1)), await muls()], [10, [1, 1.3, 1.3, 1, 1]]);
+  await wait(1000);
+  await ev(() => upgOnBodyConnected());
+  o.expect('再接続で時間が戻る・重ねがけしない', [await ev(() => +UPG.neural.t.toFixed(1)), await muls()], [10, [1, 1.3, 1.3, 1, 1]]);
+  await ev(() => { UPG.neural.t = 0.05; });
+  await wait(200);
+  o.expect('時間が切れると元に戻る', await muls(), [1, 1, 1, 1, 1]);
+  await key('KeyG', 400);
+  await ev(() => { const en = enemies.find((e) => !e.boss && e.state !== E.DEAD && e.group.visible); applyDamage(en, 999); });
+  await wait(300);
+  await toHead();
+  await ev(() => { window.__corpse = corpses[corpses.length - 1]; startPossess(window.__corpse); });
+  await o.waitFor(() => !!possess, 3000);
+  o.expect('乗り移る前は発動していない', await ev(() => UPG.neural.t), 0);
+  await o.waitFor(() => state === 'HUMAN' && !possess, 6000);
+  o.expect('実際に死体へ乗り移ると発動', await ev(() => UPG.neural.t > 7), true);
+  await setEq(['coagulant']);
+  o.expect('凝固促進：出血 0.7', (await muls())[4], 0.7);
+  await setEq(['coagulant', 'ironlegs']);
+  o.expect('鉄の足と組み合わせると 0.7 × 0.5 = 0.35', (await muls())[4], 0.35);
+  const bleed = async (ids) => {
+    await setEq(ids); await key('KeyG', 400); await toHead();
+    const h0 = await ev(() => player.hp); await wait(1000); const h1 = await ev(() => player.hp);
+    await key('KeyG', 400);
+    return +(h0 - h1).toFixed(2);
+  };
+  const bl0 = await bleed([]), bl1 = await bleed(['coagulant', 'ironlegs']);
+  o.expectTrue('実際の出血も減る（約 0.35 倍）', bl1 > 0 && bl1 < bl0 * 0.5, [bl0, bl1]);
+  await setEq(['limiter']);
+  o.expect('リミッター解除：移動+50%・被ダメージ2倍', (await muls()).slice(2, 4), [1.5, 2]);
+  o.expect('敵の攻撃が2倍（10 → 20）', await ev(() => { player.hp = 100; player.guard = false; player.invuln = 0; damagePlayer(10); const d = 100 - player.hp; player.hp = 100; return d; }), 20);
+  o.expect('出血には掛からない', (await muls())[4], 1);
+  o.expect('頭モードでも移動が速い', await ev(() => { const s = state; state = S.HEAD; const v = moveSpeedNow() / CONFIG.headMoveSpeed; state = s; return +v.toFixed(2); }), 1.5);
   const walk = async () => { await key('KeyG', 400); const z0 = await ev(() => playerPos.z); await hold('KeyW', 600); return ev((z0) => Math.abs(playerPos.z - z0), z0); };
   const fast = await walk();
-  await ev(() => upgUnequipChip('oxytocin'));
+  await setEq([]);
   const slow = await walk();
-  o.expectTrue('W で歩くと速い（外すと戻る）', fast > slow * 1.15, [fast, slow]);
-  o.expect('外すと被ダメージも等倍', await ev(() => { player.hp = 100; damagePlayer(10); return 100 - player.hp; }), 10);
-  await ev(() => { player.hp = 100; upgEquipChip('oxytocin'); });
+  o.expectTrue('W で歩くと実際に速い（外すと戻る）', fast > slow * 1.3, [fast, slow]);
+  await setEq(['limiter', 'neural']);
+  await ev(() => upgOnBodyConnected());
+  o.expect('移動 1.3 × 1.5 = 1.95（掛け合わせ）', (await muls())[2], 1.95);
+  const m1 = await muls(); await frames(10); const m2 = await muls();
+  o.expect('毎フレーム計算しても積み上がらない', m2, m1);
+  await ev(() => { upgRemoveChip('limiter'); upgOnItemRemoved('limiter'); });
+  o.expect('外すとその分だけ消える（神経伝達は残る）', (await muls()).slice(2, 4), [1.3, 1]);
 
-  o.section('E：セロトニン（腕が壊れるとき確率で回避して全回復）');
-  await ev(() => { upgUnequipChip('oxytocin'); upgEquipChip('serotonin'); window.__rolls = 0; });
-  await ev(() => BKUpg.setRng(() => { window.__rolls++; return 0.0; }));
-  o.expect('当たり：腕は壊れず HP が全回復', await ev(() => { player.arms.LEFT = makeArmState(ARM.FIST, { hp: 20 }); damageArm('LEFT', 999); return [player.arms.LEFT.lost, player.arms.LEFT.hp, window.__rolls]; }), [false, 100, 1]);
-  await ev(() => BKUpg.setRng(() => { window.__rolls++; return 0.99; }));
-  o.expect('外れ：腕は壊れる（抽選は1回）', await ev(() => { window.__rolls = 0; player.arms.RIGHT = makeArmState(ARM.FIST, { hp: 20 }); damageArm('RIGHT', 999); return [player.arms.RIGHT.lost, window.__rolls]; }), [true, 1]);
-  o.expect('壊れた腕にもう一度ダメージ：抽選しない', await ev(() => { window.__rolls = 0; damageArm('RIGHT', 50); return window.__rolls; }), 0);
-  await ev(() => { upgUnequipChip('serotonin'); BKUpg.setRng(null); window.__rolls = 0; });
-  o.expect('外すと効果なし（壊れる）', await ev(() => { player.arms.LEFT = makeArmState(ARM.FIST, { hp: 20 }); damageArm('LEFT', 999); return player.arms.LEFT.lost; }), true);
-  await ev(() => { upgEquipChip('oxytocin'); });
+  o.section('F：改造パーツの動作（メガビーム・バルカン砲・ジェットパック・鉄の足）');
+  await setEq(['megabeam']); await key('KeyG', 400);
+  await ev(() => { UPG.beam.cd = 0; UPG.beam.spent = false; });
+  await enemyAhead(4); await aimCam();
+  const bhp = await ev(() => window.__en.hp);
+  await page.keyboard.down('KeyE'); await wait(500);
+  o.expect('メガビーム：E で照射して HP が減る', await ev((h) => [UPG.beam.on, window.__en.hp < h], bhp), [true, true]);
+  await page.keyboard.up('KeyE'); await wait(100);
+  o.expect('離すとクールタイム', await ev(() => [UPG.beam.on, UPG.beam.cd > 29]), [false, true]);
+  await setEq(['vulcan']); await enemyAhead(4); await aimCam();
+  const vs0 = await ev(() => [window.__en.hp, window.__en.stun]);
+  await page.keyboard.down('KeyE'); await wait(350); await page.keyboard.up('KeyE'); await wait(100);
+  o.expect('バルカン砲：スタン値が増え、HP は減らない', await ev((v) => [window.__en.stun > v[1], window.__en.hp === v[0]], vs0), [true, true]);
+  await setEq([]); await enemyAhead(4); await aimCam();
+  await ev(() => { UPG.beam.cd = 0; UPG.beam.spent = false; window.__shots = UPG.vulcan.shots; });
+  await page.keyboard.down('KeyE'); await wait(300);
+  o.expect('何も付けていなければ E は何も出ない', await ev(() => [UPG.beam.on, UPG.vulcan.on, UPG.vulcan.shots === window.__shots]), [false, false, true]);
+  await page.keyboard.up('KeyE');
+  const airTime = async () => {
+    await key('KeyG', 400); await toHead();
+    await page.keyboard.down('Space');
+    const t0 = Date.now(); await wait(100);
+    while (Date.now() - t0 < 4000) { const g = await ev(() => headGrounded); if (g && Date.now() - t0 > 200) break; await wait(40); }
+    const t = Date.now() - t0;
+    await page.keyboard.up('Space'); await wait(300);
+    return t;
+  };
+  await setEq([]);
+  const a0 = await airTime();
+  await setEq(['jetpack']); await ev(() => { UPG.jet.fuel = UPG_CFG.jet.fuel; });
+  const a1 = await airTime();
+  o.expectTrue('ジェットパック：付けると長押しで飛ぶ（付けないと普通のジャンプ）', a0 < 1000 && a1 > 1500, [a0, a1]);
+  await setEq([]); await key('KeyG', 400); await toHead(); await enemyAhead(1.0);
+  await btn('mousedown', 0); await btn('mouseup', 0); await wait(100);
+  o.expect('鉄の足なし：頭モードの左クリックは何もしない', await ev(() => window.__en.hp === window.__en.maxHp), true);
+  await setEq(['ironlegs']); await enemyAhead(1.0);
+  await btn('mousedown', 0); await btn('mouseup', 0); await wait(80);
+  const k1 = await ev(() => [window.__en.maxHp - window.__en.hp, window.__en.stun > 0, UPG.legs.cd > 0]);
+  o.expect('鉄の足：頭モードの左クリックで弱い蹴り（ダメージ9・スタン）', k1, [9, true, true]);
+  await btn('mousedown', 0); await btn('mouseup', 0); await wait(50);
+  o.expect('連打しても待ち時間のあいだは出ない', await ev(() => window.__en.maxHp - window.__en.hp), 9);
+  o.expect('人間のパンチより弱い', await ev(() => UPG_CFG.ironLegs.damage < CONFIG.attackDamage), true);
+  o.expect('頭モードで脚の見た目が付いている', await ev(() => !!upgPlayerRig.userData.items.parts.ironlegs && headMesh.visible), true);
+  await key('KeyG', 400);
 
-  /* ================= 保存（再読み込み・死亡・ステージ移動） ================= */
-  o.section('保存：死亡・ステージ移動・再読み込みに耐える');
+  /* ================= G：保存・持ち越し ================= */
+  o.section('G：保存（機械の出入り・人間/頭・体の入れ替え・ステージ移動・死亡・再読み込み）');
+  await setEq(['megabeam', 'jetpack', 'ironlegs']);
+  await toSafe();
+  await toModify();
+  await dragFromList('dopamine', await headScreen([0.1, 0.18, -0.1])); await settle();
+  await dragFromList('limiter', await headScreen([-0.12, 0.16, -0.1])); await settle();
+  await esc();
   const snap = await save();
+  o.expect('装着内容', [snap.chips.map((c) => c.id), snap.parts], [['dopamine', 'limiter'], { headAction: 'megabeam', jump: 'jetpack', headAttack: 'ironlegs' }]);
+  await openBench(); await key('KeyS', 60); await key('KeyF', 200);
+  o.expect('機械に入り直すと同じ位置・向き', await ev(() => UPG.save.chips.every((c) => { const m = benchObjOf(c.id); return m.position.distanceTo(new THREE.Vector3().fromArray(c.p)) < 1e-6 && m.quaternion.angleTo(new THREE.Quaternion().fromArray(c.q)) < 1e-6; })), true);
+  await esc();
+  const rigOk = () => ev(() => { const it = upgPlayerRig.userData.items; return UPG.save.chips.every((c) => it.chips[c.id] && it.chips[c.id].position.distanceTo(new THREE.Vector3().fromArray(c.p)) < 1e-6) && Object.values(UPG.save.parts).filter(Boolean).every((id) => !!it.parts[id]); });
+  o.expect('プレイヤーの頭にも同じ物が同じ位置に付く', await rigOk(), true);
+  await toHead();
+  o.expect('頭モードでも付いて、頭に追従する', [await rigOk(), await ev(() => upgPlayerRig.parent === headMesh && headMesh.visible)], [true, true]);
+  await key('KeyG', 400);
+  await ev(() => { const en = enemies.find((e) => !e.boss && e.state !== E.DEAD && e.group.visible); applyDamage(en, 999); });
+  await wait(300);
+  await toHead();
+  await ev(() => { window.__corpse = corpses[corpses.length - 1]; startPossess(window.__corpse); });
+  await o.waitFor(() => !!possess, 3000);
+  await o.waitFor(() => state === 'HUMAN' && !possess, 6000);
+  const sv = await save();
+  o.expect('体を入れ替えても同じ（倒した敵の XP だけ増える）', [sv.owned, sv.parts, sv.chips, sv.xp - snap.xp, await rigOk()], [snap.owned, snap.parts, snap.chips, 250, true]);
+  Object.assign(snap, sv);
   await ev(() => { stageEnterArea('1-1'); });
   await o.waitFor(() => !STG.fade && STG.area === '1-1', 10000);
   await ev(() => { player.hp = 0; });
   await o.waitFor(() => STG.dead > 0, 4000);
   await o.waitFor(() => !STG.fade && !(STG.dead > 0) && player.hp > 0, 12000);
-  o.expect('死んで復帰しても同じ', await save(), snap);
-  await key('KeyG', 400);
-  o.expect('G（resetAll）でも消えない', await save(), snap);
-  await page.reload();
-  await wait(1500);
-  await page.click('#startOverlay');
-  await wait(600);
-  o.expect('再読み込み後も同じ', await save(), snap);
-  o.expect('再読み込み後も E の割り当てとチップ', await ev(() => [UPG.save.headSkill, UPG.save.chipsEquipped]), [snap.headSkill, snap.chipsEquipped]);
-  // 壊れたセーブでも起動する
+  o.expect('ステージ移動・死亡しても同じ', await save(), snap);
+  await page.reload(); await wait(1500); await page.click('#startOverlay'); await wait(600);
+  o.expect('再読み込み後も同じ（所持・装着・位置・XP）', await save(), snap);
+  o.expect('再読み込み後も頭に付いている', await rigOk(), true);
+  await ev(() => localStorage.setItem('bk.player', JSON.stringify({ version: 1, xp: 1234, totalXp: 5000, owned: { jetpack: true, beam: true, vulcan: true }, headSkill: 'beam', chipsOwned: ['adrenaline'], chipsEquipped: ['adrenaline', null], collected: { '1-1': ['chip-hr1'] } })));
+  await page.reload(); await wait(1500); await page.click('#startOverlay'); await wait(500);
+  o.expect('版1 → 版2：XP と購入品を引き継ぎ、旧チップは捨てる', await save(), { version: 2, xp: 1234, totalXp: 5000, owned: { jetpack: true, vulcan: true, megabeam: true }, parts: { headAction: 'megabeam', jump: 'jetpack', headAttack: null }, chips: [], chipLimitBonus: 0, collected: {} });
   await ev(() => localStorage.setItem('bk.player', '{ broken json'));
   await page.reload(); await wait(1500); await page.click('#startOverlay'); await wait(500);
-  o.expect('壊れたセーブ → 初期値で起動', await ev(() => [UPG.save.xp, UPG.save.version]), [0, 1]);
-  await ev(() => localStorage.setItem('bk.player', JSON.stringify({ version: 1, xp: -5, owned: { beam: true, hack: true }, headSkill: 'vulcan', chipsOwned: ['adrenaline', 'x'], chipsEquipped: ['adrenaline', 'adrenaline'] })));
+  o.expect('壊れたセーブ → 初期値で起動', await ev(() => [UPG.save.xp, UPG.save.version]), [0, 2]);
+  await ev(() => localStorage.setItem('bk.player', JSON.stringify({ version: 2, xp: -5, owned: { dopamine: true, hack: true, vulcan: true }, parts: { headAction: 'megabeam', jump: 'vulcan' },
+    chips: [{ id: 'dopamine', p: [0, 0.2, 0], q: [0, 0, 0, 1] }, { id: 'dopamine', p: [0, 0.2, 0], q: [0, 0, 0, 1] }, { id: 'limiter', p: [0, 0, 0], q: [0, 0, 0, 1] }, { id: 'x' }] })));
   await page.reload(); await wait(1500); await page.click('#startOverlay'); await wait(500);
-  o.expect('不正な値は捨てる', await ev(() => [UPG.save.xp, UPG.save.owned, UPG.save.headSkill, UPG.save.chipsOwned, UPG.save.chipsEquipped]), [0, { beam: true }, null, ['adrenaline'], ['adrenaline', null]]);
+  o.expect('不正な値は捨てる（未所持・別スロット・重複・不明）', await ev(() => [UPG.save.xp, UPG.save.owned, UPG.save.parts, UPG.save.chips.map((c) => c.id)]), [0, { dopamine: true, vulcan: true }, { headAction: null, jump: null, headAttack: null }, ['dopamine']]);
 
   /* ================= ステージの登録（ID 重複・上書き防止） ================= */
   o.section('ステージ登録：ID 重複を拒否・更新は明示したときだけ・未対応要素は警告');
@@ -381,13 +639,17 @@ const { setup } = require('./bt');
   const mini = (id, extra) => Object.assign({ id, label: 'TEST ' + id, title: 'テスト ' + id, kind: 'stage', selectable: true, origin: [900, 0, 0], fog: { color: 0, near: 3, far: 30 }, ambient: { hemi: 0.5, dir: 0.2 },
     spawn: { x: 0, z: 2, yaw: 0 }, spaces: [{ id: 'r', type: 'room', r: [-4, 4, -4, 4], h: 4 }], goal: { door: 'g', x: 0, z: -3, r: 2 }, missions: [] }, extra || {});
   o.expect('新しい ID は2つとも登録できる', await ev((d) => [BK_registerStage(d[0]).ok, BK_registerStage(d[1]).ok], [mini('test-a'), mini('test-b', { origin: [960, 0, 0] })]), [true, true]);
-  o.expect('受付の一覧に並ぶ', await ev(() => Object.keys(BK_STAGES).filter((k) => BK_STAGES[k].selectable)), ['1-1', '1-2', 'll-1-3', 'test-a', 'test-b']);
+  o.expect('経験値の塊はどのステージのデータにも置ける（汎用・警告なし）', await ev((d) => { const r = BK_registerStage(d); return [r.ok, r.warnings.length]; }, mini('test-xp', { origin: [1020, 0, 0], xpOrbs: [{ id: 'a', x: 0, z: 0, xp: 50 }] })), [true, 0]);
+  o.expect('受付の一覧に並ぶ', await ev(() => Object.keys(BK_STAGES).filter((k) => BK_STAGES[k].selectable)), ['1-1', '1-2', 'll-1-3', 'test-a', 'test-b', 'test-xp']);
+  await ev(() => { stageEnterArea('test-xp'); });
+  await o.waitFor(() => !STG.fade && STG.area === 'test-xp', 10000);
+  o.expect('別のステージでも塊が出て、触れると取れる（50XP）', await ev(async () => { const x0 = UPG.save.xp; const q = STG.L.xpOrbs[0]; playerPos.set(q.g.position.x, 0, q.g.position.z); for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); return [STG.L.xpOrbs.length, UPG.save.xp - x0]; }), [1, 50]);
+  await toSafe();
   o.expect('未対応の要素は警告に残る', await ev((d) => BK_registerStage(d).warnings.some((w) => w.indexOf('hologram') >= 0), mini('test-c', { hologram: [1] })), true);
   o.expect('更新の指定なしでは上書きしない', await ev((d) => [BK_registerStage(d).ok, BK_STAGES['test-a'].title], mini('test-a', { title: '別物' })), [false, 'テスト test-a']);
   o.expect('update と新しい version なら更新できる', await ev((d) => [BK_registerStage(d, { update: true }).ok, BK_STAGES['test-a'].title], mini('test-a', { title: '更新版', version: 2 })), [true, '更新版']);
   o.expect('壊れた定義は登録しない', await ev(() => BK_registerStage({ id: 'bad id', kind: 'stage' }).ok), false);
-  await ev(() => { for (const k of ['test-a', 'test-b', 'test-c']) delete BK_STAGES[k]; window.BK_STAGE_LOG.length = 0; console.warn = console.warn; });
-  // 登録時に出したコンソールのエラーは意図したもの
+  await ev(() => { for (const k of ['test-a', 'test-b', 'test-c', 'test-xp']) delete BK_STAGES[k]; window.BK_STAGE_LOG.length = 0; });
   o.errors.splice(0, o.errors.length, ...o.errors.filter((e) => e.indexOf('[BK stage') < 0));
 
   await o.finish();

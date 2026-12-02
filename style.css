@@ -662,53 +662,66 @@ body.manual-on #compass { display: none; }
   background: rgba(8, 10, 12, 0.7); border: 1px solid #6a5a40; display: flex; align-items: flex-end;
 }
 #upgJet i { display: block; width: 100%; background: #ffb050; }
-#upgToast.hidden, #upgSkill.hidden, #upgJet.hidden, #upgPanel.hidden { display: none; }
+#upgToast.hidden, #upgSkill.hidden, #upgJet.hidden { display: none; }
 
-/* アップグレード台：右側に置いた古い CRT 端末の画面（頭は左に見えている） */
-#upgPanel { position: fixed; right: 3vw; top: 50%; transform: translateY(-50%); z-index: 40; pointer-events: none; }
-#upgPanel .crt {
-  position: relative; width: 420px; padding: 16px 18px 14px; border-radius: 14px;
-  background: radial-gradient(ellipse at center, #0c2410 0%, #061208 70%, #030803 100%);
-  border: 10px solid #2a2c26; box-shadow: 0 0 0 2px #121410, 0 0 40px rgba(80, 255, 120, 0.12) inset;
-  color: #8dff9e; font-family: 'Courier New', 'MS Gothic', monospace; text-shadow: 0 0 6px rgba(110, 255, 140, 0.55);
-  animation: upgFlicker 4s infinite steps(1);
-}
-#upgPanel .crt::after {           /* 走査線 */
-  content: ''; position: absolute; inset: 0; border-radius: 6px; pointer-events: none;
-  background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.28) 0 1px, transparent 1px 3px);
-}
-@keyframes upgFlicker { 0%, 100% { opacity: 1; } 47% { opacity: 0.93; } 48% { opacity: 1; } 81% { opacity: 0.96; } }
-#upgPanel .hd { display: flex; justify-content: space-between; font-size: 15px; border-bottom: 1px solid rgba(140, 255, 160, 0.35); padding-bottom: 6px; }
-#upgPanel .hd .xp { color: #e8ffb0; }
-#upgPanel .tabs { display: flex; gap: 14px; margin: 8px 0 6px; font-size: 14px; }
-#upgPanel .tabs span { opacity: 0.45; }
-#upgPanel .tabs span.on { opacity: 1; border-bottom: 2px solid #8dff9e; }
-#upgPanel .body { display: flex; flex-direction: column; gap: 8px; }
-#upgPanel .list { list-style: none; margin: 0; padding: 0; font-size: 15px; }
-#upgPanel .list li { display: flex; gap: 8px; padding: 3px 6px; }
-#upgPanel .list li .nm { flex: 1; }
-#upgPanel .list li .pr { width: 92px; text-align: right; opacity: 0.85; }
-#upgPanel .list li .st { width: 64px; text-align: right; font-size: 12px; }
-#upgPanel .list li.on { background: rgba(140, 255, 160, 0.18); }
-#upgPanel .list li.on .nm::before { content: '▶ '; }
-#upgPanel .list li.st-buy .st { color: #c8ff7a; }
-#upgPanel .list li.st-short .st, #upgPanel .list li.st-short .pr { color: #ff8a70; text-shadow: 0 0 6px rgba(255, 110, 90, 0.5); }
-#upgPanel .list li.st-own .st { color: #8ad8ff; }
-#upgPanel .list li.st-eq .st { color: #fff07a; }
-#upgPanel .list li.st-none { opacity: 0.45; }
-#upgPanel .info { min-height: 92px; font-size: 13px; line-height: 1.55; border-top: 1px dashed rgba(140, 255, 160, 0.3); padding-top: 6px; }
-#upgPanel .msg { min-height: 20px; font-size: 13px; margin-top: 6px; }
-#upgPanel .msg.ok { color: #e8ffb0; }
-#upgPanel .msg.ng { color: #ff8a70; }
-#upgPanel .msg.busy { color: #fff07a; animation: upgBlink 0.5s infinite steps(2); }
-@keyframes upgBlink { 50% { opacity: 0.35; } }
-#upgPanel .bar { height: 4px; margin-top: 6px; background: rgba(140, 255, 160, 0.15); }
-#upgPanel .bar i { display: block; height: 100%; width: 0; background: #8dff9e; }
-#upgPanel.busy .bar i { animation: upgFill 1.6s linear forwards; }
-@keyframes upgFill { from { width: 0; } to { width: 100%; } }
-#upgPanel .keys { margin-top: 8px; font-size: 11px; opacity: 0.6; }
-/* アップグレード台を使っているあいだは、戦闘用の表示を隠す */
-body.upg-open #playerHud, body.upg-open #crosshair, body.upg-open #stagePrompt, body.upg-open #compass, body.upg-open #topLeft, body.upg-open #subtitle { visibility: hidden; }
+/* チップの状態（右。付けているチップだけ） */
+#upgBuffs { position: fixed; right: 26px; top: 190px; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+#upgBuffs .bf { background: rgba(8, 10, 12, 0.7); border-left: 3px solid #5a6a72; padding: 3px 10px; font-size: 12px; color: #a8b4b8; display: flex; gap: 10px; }
+#upgBuffs .bf b { font-weight: normal; }
+#upgBuffs .bf.on { color: #f0f6e0; border-left-color: #ffd060; }
+#upgBuffs .bf.dopa.on { border-left-color: #ffb040; }
+#upgBuffs .bf.adre.on { border-left-color: #ff5a3a; }
+#upgBuffs .bf.neur.on { border-left-color: #5ab0ff; }
+#upgBuffs .bf.lim { border-left-color: #ff5ad0; }
+
+/* アップグレード機械（bench.js）。購入の画面は 3D のモニターに描く。ここは右上の XP・右下の操作ガイドと、身体改造の欄 */
+#bench { position: fixed; inset: 0; z-index: 40; pointer-events: none; color: #e6efe6; font-family: inherit; }
+#bench.hidden, #benchMod.hidden { display: none; }
+#benchXp { position: fixed; right: 24px; top: 18px; padding: 8px 16px; background: rgba(6, 12, 8, 0.82); border: 1px solid #3f8a50;
+  display: flex; align-items: baseline; gap: 10px; min-width: 170px; justify-content: flex-end; }
+#benchXp span { font-size: 13px; color: #8dff9e; letter-spacing: 0.1em; }
+#benchXp b { font-size: 28px; color: #e8ffb0; font-variant-numeric: tabular-nums; }
+#benchXp i { position: absolute; right: 18px; top: 52px; font-style: normal; font-size: 18px; color: #ff9a7a; opacity: 0; transition: opacity 0.2s; }
+#benchXp i.show { opacity: 1; }
+#benchGuide { position: fixed; right: 24px; bottom: 22px; padding: 10px 14px; background: rgba(6, 12, 8, 0.82); border: 1px solid #3f6a4a;
+  display: flex; flex-direction: column; gap: 5px; font-size: 13px; min-width: 240px; }
+#benchGuide div { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+#benchGuide kbd { font-family: inherit; font-size: 12px; background: #d8e8dc; color: #0c140e; padding: 1px 7px; border-radius: 3px; white-space: nowrap; }
+#benchGuide span { color: #c8d8cc; text-align: right; }
+#benchInv { position: fixed; left: 20px; top: 18px; width: 300px; max-height: calc(100vh - 230px); overflow: hidden;
+  background: rgba(6, 12, 8, 0.86); border: 1px solid #3f8a50; padding: 8px 8px 10px; }
+#benchInv .hd { font-size: 15px; color: #8dff9e; padding: 2px 4px 8px; border-bottom: 1px solid rgba(140, 255, 160, 0.3); margin-bottom: 6px; }
+#benchInv .hd small { margin-left: 10px; font-size: 11px; color: #7a9a80; }
+#benchInv ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+#benchInv li { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid transparent; }
+#benchInv li img { width: 40px; height: 40px; flex: none; }
+#benchInv li div { flex: 1; display: flex; flex-direction: column; }
+#benchInv li b { font-size: 13px; font-weight: normal; }
+#benchInv li small { font-size: 11px; color: #8aa090; }
+#benchInv li em { font-style: normal; font-size: 11px; color: #ffe07a; }
+#benchInv li.eq { background: rgba(255, 224, 122, 0.08); }
+#benchInv li.eq img { outline: 2px solid #ffe07a; }
+#benchInv li.hover { border-color: #8dff9e; background: rgba(140, 255, 160, 0.12); }
+#benchInv li.empty { color: #8aa090; font-size: 13px; line-height: 1.6; }
+#benchInfo { position: fixed; left: 20px; bottom: 22px; width: 300px; min-height: 120px; padding: 10px 12px; background: rgba(6, 12, 8, 0.86);
+  border: 1px solid #3f6a4a; font-size: 12px; line-height: 1.55; color: #c8d8cc; }
+#benchInfo b { display: block; font-size: 15px; color: #e8ffb0; margin-bottom: 4px; }
+#benchInfo .dm { color: #ffb09a; }
+#benchInfo .dim { color: #7a9a80; }
+#benchChipCount { position: fixed; left: 0; top: 0; padding: 3px 10px; background: rgba(6, 12, 8, 0.8); border: 1px solid #5a8a64;
+  font-size: 14px; color: #e8ffb0; white-space: nowrap; }
+#benchChipCount.full { border-color: #ffb050; color: #ffd08a; }
+#benchMsg { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); padding: 6px 16px; background: rgba(8, 10, 12, 0.85);
+  font-size: 15px; opacity: 0; transition: opacity 0.15s; white-space: nowrap; }
+#benchMsg.show { opacity: 1; }
+#benchMsg.ng { color: #ffb09a; border-left: 3px solid #ff7a5a; }
+#benchMsg.ok { color: #e8ffb0; border-left: 3px solid #8dff9e; }
+#benchMsg.info { color: #cfe8ff; border-left: 3px solid #8ad8ff; }
+#benchCursor { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 2; }
+#benchCursor::before { content: ''; position: absolute; left: -2px; top: -2px; width: 22px; height: 22px; background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='22' height='22'><path d='M2 2 L2 18 L6.5 13.5 L10 20 L13 18.5 L9.5 12 L16 12 Z' fill='%23f4fff4' stroke='%23000' stroke-width='1.5'/></svg>") no-repeat; }
+/* 機械を使っているあいだは、戦闘用の表示を隠す */
+body.upg-open #playerHud, body.upg-open #crosshair, body.upg-open #stagePrompt, body.upg-open #compass, body.upg-open #topLeft, body.upg-open #subtitle,
+body.upg-open #upgSkill, body.upg-open #upgJet, body.upg-open #upgBuffs, body.upg-open #upgToast { visibility: hidden; }
 
 /* LevelLab の取り込み結果（右上。クリックで閉じる） */
 #llReport { position: fixed; right: 18px; top: 18px; z-index: 50; max-width: 460px; padding: 10px 12px; background: rgba(8, 10, 12, 0.86);

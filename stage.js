@@ -40,7 +40,7 @@ const BK_STAGES = window.BK_STAGES || {};
    記録は window.BK_STAGE_LOG（コンソールにも出す）。 */
 const BK_STAGE_KEYS = new Set(['id', 'label', 'title', 'kind', 'origin', 'fog', 'ambient', 'spawn', 'returnSpawn', 'spaces',
   'windows', 'doors', 'gas', 'lights', 'props', 'researchers', 'receptionist', 'stageDoor', 'upgradeBench', 'selectable', 'walks',
-  'armSupply', 'chips', 'corpses', 'arms', 'encounters', 'valves', 'lockDoor', 'armCheck', 'conveyor', 'assemble', 'finale', 'goal',
+  'armSupply', 'xpOrbs', 'corpses', 'arms', 'encounters', 'valves', 'lockDoor', 'armCheck', 'conveyor', 'assemble', 'finale', 'goal',
   'missions', 'checkpoints', 'speaker', 'fills', 'taggedArms', 'lockName', 'specimen', 'decoBelts', 'mega', 'version', 'source',
   'valveObjective', 'levellab']);
 const BK_STAGE_LOG = window.BK_STAGE_LOG = [];
@@ -1531,7 +1531,7 @@ function buildSwitchBody(L, F, p) {
 function buildGimmicks(L) {
   const def = L.def, B = L.batches, X = L.X, Z = L.Z;
   buildArmSupply(L);
-  upgBuildChips(L);
+  upgBuildXpOrbs(L);   // 経験値の塊（upgrades.js。データ xpOrbs）
   // --- バルブ（ミッションA） ---
   if (def.valves) {
     L.valves = {};
@@ -3258,18 +3258,13 @@ function stageCandidates() {
     if (human || head) out.push({ pos: new THREE.Vector3(L.X(rc.x), 1.4, L.Z(rc.z)), range: rc.r, label: '会話する', act: talkReception });
     // アップグレード台（upgrades.js）
     if (def.upgradeBench && human && UPG.benchProp && UPG.benchProp.L === L) {
-      out.push({ pos: UPG.benchProp.headWorld(), range: def.upgradeBench.r, label: 'アップグレード台を使う', act: openUpgradeBench });
+      out.push({ pos: UPG.benchProp.headWorld(), range: def.upgradeBench.r, label: 'アップグレード機械を使う', act: openUpgradeBench });
     }
     const sd = def.stageDoor;
     if (STG.selected && (human || head)) {
       out.push({ pos: new THREE.Vector3(L.X(sd.x), 1.6, L.Z(sd.z)), range: sd.r, label: '試験区画へ進む',
         act: () => { const id = STG.selected; stageFade(() => stageEnterArea(id)); } });
     }
-  }
-  // 落ちているチップ（人間でも頭でも拾える。upgrades.js）
-  if (human || head) for (const ck of L.chipPickups || []) {
-    if (upgChipCollected(def.id, ck.id)) continue;
-    out.push({ pos: ck.pos, range: 1.9, label: 'チップを回収する（' + CHIP_DEFS[ck.chip].name + '）', act: () => upgCollectChip(def.id, ck.id, ck.chip) });
   }
   if (human && def.kind === 'stage') {
     // バルブ
@@ -3427,7 +3422,8 @@ function isPlayerDead() {
   return player.hp <= 0 && (state === S.HUMAN || state === S.RISE_IN || state === S.RISING || state === S.RISE_OUT);
 }
 function currentCheckpoint() {
-  const cps = STG.def.checkpoints;
+  // チェックポイントが無いステージ（spawn だけの定義）は開始位置から
+  const cps = STG.def.checkpoints && STG.def.checkpoints.length ? STG.def.checkpoints : [Object.assign({ after: null, yaw: 0, arms: ['fist', 'fist'] }, STG.def.spawn)];
   let best = cps[0];
   for (const cp of cps) if (cp.after === null || STG.prog.done[cp.after]) best = cp;
   return best;
