@@ -32,7 +32,18 @@ const { setup } = require('./bt');
       await frames(1);
     }
   };
-  const rowPos = (id) => ev((id) => { for (const li of benchUi.invList.children) if (li.dataset.id === id) { const r = li.getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2]; } return null; }, id);
+  const rowAt = (id) => ev((id) => { for (const li of benchUi.invList.children) if (li.dataset.id === id) { const r = li.getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2]; } return null; }, id);
+  // 棚のタブをクリックする（仮想カーソルで）
+  const clickTab = async (tab) => {
+    const t = await ev((tab) => { for (const q of benchUi.tabs) if (q.dataset.tab === tab) { const r = q.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; } }, tab);
+    await moveTo(t[0], t[1]); await btn('mousedown', 0); await btn('mouseup', 0); await frames(1);
+  };
+  // 棚の行の位置（別のタブにあればタブを切り替える）
+  const rowPos = async (id) => {
+    let r = await rowAt(id);
+    if (!r && await ev((id) => !!UPG_ITEM[id] && upgOwned(id), id)) { await clickTab(await ev((id) => UPG_ITEM[id].category, id)); r = await rowAt(id); }
+    return r;
+  };
   // 頭基準の点（rig の座標）→ 画面
   const headScreen = (p) => ev((p) => { const P = BENCH.prop; P.rig.updateMatrixWorld(true); return benchToScreen(new THREE.Vector3(...p).applyMatrix4(P.rig.matrixWorld)); }, p);
   const chipScreen = (id, k) => ev(([id, k]) => { const e = upgChipEntry(id); const P = BENCH.prop; P.rig.updateMatrixWorld(true); return benchToScreen(new THREE.Vector3().fromArray(e.p).multiplyScalar(k || 1.1).applyMatrix4(P.rig.matrixWorld)); }, [id, k]);
@@ -152,7 +163,7 @@ const { setup } = require('./bt');
   await key('KeyS', 80); await key('KeyF', 60); await frames(1);
   o.expect('アイテム付け替え：身体改造の画面とカメラ', [await scr(), (await camNow()).join() !== camHome.join(), await ev(() => !benchUi.mod.classList.contains('hidden'))], ['modify', true, true]);
   o.expectTrue('身体改造：頭が大きく映る（頭まで 1m 未満）', await ev(() => camera.position.distanceTo(BENCH.prop.headWorld()) < 1.0));
-  o.expect('身体改造：所持品の欄（何も買っていない）', await ev(() => benchUi.invList.textContent.indexOf('所持品がありません') >= 0), true);
+  o.expect('身体改造：所持品の欄（何も買っていない）', await ev(() => benchUi.invList.textContent.indexOf('チップを持っていません') >= 0), true);
   await rclick();
   o.expect('右クリックで HOME', await scr(), 'home');
   await rclick(); await frames(2);
@@ -273,7 +284,16 @@ const { setup } = require('./bt');
   /* ================= C：チップ ================= */
   o.section('C：チップのドラッグ＆ドロップ（頭の好きな場所・法線・刺さる演出）');
   await toModify();
-  o.expect('所持品の欄に9品・チップの数', await ev(() => [benchUi.invList.children.length, benchUi.chipCount.textContent]), [9, 'チップ 0 / 2']);
+  o.expect('棚は画面の左 約3分の1', await ev(() => { const r = benchUi.inv.getBoundingClientRect(); return r.width > innerWidth * 0.28 && r.width < innerWidth * 0.36; }), true);
+  o.expect('棚：最初はチップのタブ（5品）・チップの数', await ev(() => [BENCH.open.mod.tab, [...benchUi.invList.children].map((li) => li.dataset.id), benchUi.chipCount.textContent]), ['chip', ['dopamine', 'adrenaline', 'neural', 'coagulant', 'limiter'], 'チップ 0 / 2']);
+  await clickTab('part');
+  o.expect('改造パーツのタブをクリック → パーツ4品だけ', await ev(() => [BENCH.open.mod.tab, [...benchUi.invList.children].map((li) => li.dataset.id), [...benchUi.tabs].map((t) => t.classList.contains('on'))]), ['part', ['vulcan', 'megabeam', 'jetpack', 'ironlegs'], [false, true]]);
+  await key('KeyQ', 100);
+  o.expect('Q でチップのタブ', await ev(() => BENCH.open.mod.tab), 'chip');
+  await key('KeyE', 100);
+  o.expect('E で改造パーツのタブ（頭のアクションは出ない）', await ev(() => [BENCH.open.mod.tab, UPG.beam.on, UPG.vulcan.on]), ['part', false, false]);
+  await key('KeyQ', 100);
+  o.expect('すべての行が棚の中に収まっている（はみ出さない）', await ev(() => { const b = benchUi.inv.getBoundingClientRect(); return [...benchUi.invList.children].every((li) => li.getBoundingClientRect().bottom <= b.bottom + 1); }), true);
   o.expect('チップの見た目は全部違う形', await ev(() => { const ms = UPG_ITEMS.filter((i) => i.category === 'chip').map((i) => i.model); return new Set(ms).size === ms.length && ms.every((m) => typeof UPG_MODELS[m] === 'function'); }), true);
   await dragFromList('dopamine', await headScreen([0.06, 0.2, -0.08]), false);
   o.expect('頭の上：置ける（プレビューあり）', await dragState(), { id: 'dopamine', from: 'list', place: true, reason: null, swap: null, snap: false });
@@ -461,7 +481,7 @@ const { setup } = require('./bt');
     await dragFromList('adrenaline', await chipScreen('dopamine', 1.06));
   }
   await settle();
-  o.expect('素早い付け替え：所持品は9品のまま・装着の重複なし', await ev(() => [UPG_ITEMS.every((i) => upgOwned(i.id)), new Set(UPG.save.chips.map((c) => c.id)).size === UPG.save.chips.length, UPG.save.parts.headAction, UPG.save.chips.map((c) => c.id), benchUi.invList.children.length]), [true, true, 'megabeam', ['adrenaline'], 9]);
+  o.expect('素早い付け替え：所持品は9品のまま・装着の重複なし', await ev(() => [UPG_ITEMS.every((i) => upgOwned(i.id)), new Set(UPG.save.chips.map((c) => c.id)).size === UPG.save.chips.length, UPG.save.parts.headAction, UPG.save.chips.map((c) => c.id), benchUi.invList.children.length]), [true, true, 'megabeam', ['adrenaline'], 5]);
   o.expect('複製（半透明・飛んでいく物）が残っていない', await ghosts(), 0);
   await esc();
 

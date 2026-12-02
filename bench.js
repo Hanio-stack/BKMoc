@@ -160,7 +160,8 @@ const benchUi = (() => {
     '<div id="benchXp"><span>XP</span><b>0</b><i></i></div>' +
     '<div id="benchGuide"></div>' +
     '<div id="benchMod" class="hidden">' +
-      '<div id="benchInv"><div class="hd">所持品<small>ドラッグして頭へ</small></div><ul></ul></div>' +
+      '<div id="benchInv"><div class="hd">所持品<small>ドラッグして頭へ</small></div>' +
+        '<div class="tabs"><span data-tab="chip">チップ<i></i></span><span data-tab="part">改造パーツ<i></i></span></div><ul></ul></div>' +
       '<div id="benchInfo"></div>' +
       '<div id="benchChipCount"></div>' +
       '<div id="benchMsg"></div>' +
@@ -168,7 +169,7 @@ const benchUi = (() => {
     '</div>';
   document.body.appendChild(root);
   return { root, xp: root.querySelector('#benchXp b'), xpDelta: root.querySelector('#benchXp i'), guide: root.querySelector('#benchGuide'),
-    mod: root.querySelector('#benchMod'), inv: root.querySelector('#benchInv'), invList: root.querySelector('#benchInv ul'),
+    mod: root.querySelector('#benchMod'), inv: root.querySelector('#benchInv'), invList: root.querySelector('#benchInv ul'), tabs: root.querySelectorAll('#benchInv .tabs span'),
     info: root.querySelector('#benchInfo'), chipCount: root.querySelector('#benchChipCount'), msg: root.querySelector('#benchMsg'), cursor: root.querySelector('#benchCursor') };
 })();
 
@@ -363,7 +364,7 @@ const BENCH_GUIDES = {
   shop: [['W / S', '選択'], ['F・左クリック', '決定'], ['右クリック', '戻る'], ['Esc', '終了']],
   list: [['W / S', '選択'], ['F・左クリック', '購入'], ['右クリック', '戻る'], ['Esc', '終了']],
   confirm: [['W / S', 'はい／いいえ'], ['F・左クリック', '決定'], ['右クリック', 'いいえ'], ['Esc', '終了']],
-  modify: [['ドラッグ', '所持品を頭に付ける'], ['付いた物を掴んで引く', '取り外し'], ['A / D', '頭を回す'], ['W / S', '頭を傾ける'], ['右クリック', '戻る'], ['Esc', '終了']],
+  modify: [['ドラッグ', '所持品を頭に付ける'], ['付いた物を掴んで引く', '取り外し'], ['Q / E・タブをクリック', 'チップ／改造パーツ'], ['A / D', '頭を回す'], ['W / S', '頭を傾ける'], ['右クリック', '戻る'], ['Esc', '終了']],
   modDrag: [['頭の上で離す', '装着'], ['付いているチップに重ねる', '入れ替え'], ['所持品の欄で離す', '外す'], ['右クリック', 'キャンセル'], ['A / D', '頭を回す']],
   modDragHead: [['頭の上で離す', '付け直す'], ['付いているチップに重ねる', '入れ替え'], ['ほかの場所で離す', '外す（落ちて所持品へ）'], ['右クリック', '元に戻す'], ['A / D', '頭を回す']],
   modPull: [['そのまま引く', '引き抜く'], ['途中で離す', '元に戻る'], ['右クリック', 'キャンセル']],
@@ -389,6 +390,8 @@ function upgKeyHook(e) {
   if (e.code === 'Escape') { benchClose(); return true; }
   if (o.screen === 'modify') {
     if (e.code === 'Backspace') benchBack();
+    else if (e.code === 'KeyQ' || e.code === 'Digit1') benchSetTab('chip');     // タブ：Q / E（1 / 2）でも切り替え
+    else if (e.code === 'KeyE' || e.code === 'Digit2') benchSetTab('part');
     return true;            // A/D・W/S は押しているあいだ benchUpdate で見る
   }
   const up = e.code === 'KeyW' || e.code === 'ArrowUp', down = e.code === 'KeyS' || e.code === 'ArrowDown';
@@ -634,7 +637,7 @@ const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q1 = new THREE.Quat
 const BENCH_UP = new THREE.Vector3(0, 1, 0);
 function benchModEnter() {
   const o = BENCH.open;
-  o.mod = { cx: window.innerWidth * 0.62, cy: window.innerHeight * 0.5, spin: 0, tilt: 0.12, hover: null, sel: null,
+  o.mod = { tab: 'chip', cx: window.innerWidth * 0.62, cy: window.innerHeight * 0.5, spin: 0, tilt: 0.12, hover: null, sel: null,
     drag: null, pull: null, anims: [], msg: null, invRev: -1 };
   BENCH.prop.headRoot.rotation.set(o.mod.tilt, Math.PI, 0);
   upgBuildRig(BENCH.prop.rig);
@@ -656,10 +659,25 @@ function benchItems() { return BENCH.prop.rig.userData.items || { parts: {}, chi
 function benchObjOf(id) { const it = benchItems(); return it.parts[id] || it.chips[id] || null; }
 
 /* ---------- 所持品の欄（左） ---------- */
+// 上のタブ（チップ／改造パーツ）で欄に出す物を切り替える
+const BENCH_TABS = { chip: 'チップ', part: '改造パーツ' };
+function benchSetTab(tab) {
+  const m = BENCH.open && BENCH.open.mod;
+  if (!m || !BENCH_TABS[tab] || m.tab === tab) return;
+  m.tab = tab;
+  upgSfx('move');
+  benchRenderInv();
+  if (!m.drag) benchModMove();
+}
 function benchRenderInv() {
   const m = BENCH.open.mod;
-  const own = UPG_ITEMS.filter((it) => upgOwned(it.id));
-  benchUi.invList.innerHTML = own.length ? '' : '<li class="empty">所持品がありません<br>「アイテム購入」で購入してください</li>';
+  for (const t of benchUi.tabs) {
+    const cat = t.dataset.tab, all = UPG_ITEMS.filter((it) => it.category === cat && upgOwned(it.id));
+    t.classList.toggle('on', cat === m.tab);
+    t.querySelector('i').textContent = cat === 'chip' ? '装着 ' + UPG.save.chips.length + '/' + upgChipLimit() : '所持 ' + all.length;
+  }
+  const own = UPG_ITEMS.filter((it) => it.category === m.tab && upgOwned(it.id));
+  benchUi.invList.innerHTML = own.length ? '' : '<li class="empty">' + BENCH_TABS[m.tab] + 'を持っていません<br>「アイテム購入」で購入してください</li>';
   for (const it of own) {
     const li = document.createElement('li');
     li.dataset.id = it.id;
@@ -678,7 +696,10 @@ function benchRenderInv() {
 }
 // 所持品の欄に戻ってきた行を光らせる（落ちた物が戻った合図）
 function benchInvFlash(id) {
-  for (const li of benchUi.invList.children) if (li.dataset.id === id) { li.classList.remove('back'); void li.offsetWidth; li.classList.add('back'); }
+  const flash = (el) => { el.classList.remove('back'); void el.offsetWidth; el.classList.add('back'); };
+  let shown = false;
+  for (const li of benchUi.invList.children) if (li.dataset.id === id) { flash(li); shown = true; }
+  if (!shown) for (const t of benchUi.tabs) if (t.dataset.tab === UPG_ITEM[id].category) flash(t);   // 別のタブにいるときはタブを光らせる
   upgSfx('snap');
 }
 function benchOverInv(m) {
@@ -693,8 +714,16 @@ function benchInvRowAt(m) {
   }
   return null;
 }
+function benchTabAt(m) {
+  for (const t of benchUi.tabs) {
+    const r = t.getBoundingClientRect();
+    if (m.cx >= r.left && m.cx <= r.right && m.cy >= r.top && m.cy <= r.bottom) return t.dataset.tab;
+  }
+  return null;
+}
 function benchInvRowCenter(id) {
-  for (const li of benchUi.invList.children) if (li.dataset.id === id) { const r = li.getBoundingClientRect(); return [r.left + 40, r.top + r.height / 2]; }
+  for (const li of benchUi.invList.children) if (li.dataset.id === id) { const r = li.getBoundingClientRect(); return [r.left + 50, r.top + r.height / 2]; }
+  for (const t of benchUi.tabs) if (t.dataset.tab === UPG_ITEM[id].category) { const r = t.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }
   const r = benchUi.inv.getBoundingClientRect();
   return [r.left + r.width / 2, r.top + 60];
 }
@@ -811,6 +840,8 @@ function benchModDown(e) {
   }
   if (e.button !== 0 || m.drag || m.pull) return;
   if (benchOverInv(m)) {
+    const tab = benchTabAt(m);
+    if (tab) { benchSetTab(tab); return; }
     const id = benchInvRowAt(m);
     if (!id) return;
     m.sel = id;
@@ -851,7 +882,7 @@ function benchUpdateDrag() {
     if (it.attach === 'free') d.ghost.quaternion.multiply(_q1.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.6));
     benchTintGhost(d.ghost, 'none');
   };
-  if (benchOverInv(m)) { free(); return; }
+  if (benchOverInv(m)) { benchSetTab(it.category); free(); return; }   // 棚の上に来たら、その物のタブを出す
   if (it.attach === 'free') {
     let other = benchHitItem(d.id);
     // 画面上でチップのすぐ近く（BENCH_CFG.swapPx 以内）でも、そのチップに重ねたことにする
@@ -1177,7 +1208,7 @@ function benchModMove() {
   if (m.pull) return;
   // 何もしていないとき：所持品の行か、頭に付いている物の上か
   let hover = null;
-  if (benchOverInv(m)) { const id = benchInvRowAt(m); if (id) hover = { type: 'list', id }; }
+  if (benchOverInv(m)) { const id = benchInvRowAt(m); if (id) hover = { type: 'list', id }; else if (benchTabAt(m)) hover = { type: 'tab', id: null, tab: benchTabAt(m) }; }
   else { benchSetRay(m.cx, m.cy); const h = benchHitItem(null); if (h) hover = { type: 'head', id: h.id }; }
   const prev = m.hover;
   if (prev && prev.type === 'head' && (!hover || hover.id !== prev.id)) benchSetHighlight(prev.id, null);
@@ -1185,6 +1216,7 @@ function benchModMove() {
   if ((hover && hover.id) !== (prev && prev.id) && hover && hover.type === 'head') upgSfx('snap');
   m.hover = hover;
   for (const li of benchUi.invList.children) li.classList.toggle('hover', !!hover && hover.type === 'list' && li.dataset.id === hover.id);
+  for (const t of benchUi.tabs) t.classList.toggle('hover', !!hover && hover.type === 'tab' && hover.tab === t.dataset.tab);
 }
 let _infoKey = '';
 function benchModInfo() {
