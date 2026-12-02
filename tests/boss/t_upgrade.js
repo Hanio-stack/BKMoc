@@ -384,15 +384,35 @@ const { setup } = require('./bt');
   await moveTo(rp[0], rp[1]); await btn('mouseup', 0); await frames(2);
   o.expect('所持品の欄で離すと外れる', [await chipIds(), await ev(() => upgOwned('neural') && !upgEquipped('neural'))], [['adrenaline'], true]);
   await settle();
-  // 抜いて、何もない所で離す → 元の場所へ戻る
+  // 抜いて、その場（何もない所）で離す → 落ちて画面の外へ消え、所持品に戻る
   const as = await chipScreen('adrenaline', 1.06);
+  const pA = await ev(() => upgChipEntry('adrenaline').p.slice());
   await moveTo(as[0], as[1]); await btn('mousedown', 0);
   await moveTo(as[0] - th * 1.4, as[1] - th * 0.5, 8);
+  o.expect('（抜いた状態のガイド）', await ev(() => benchUi.guide.textContent.indexOf('落ちて所持品へ') >= 0), true);
   await moveTo(await ev(() => Math.round(innerWidth * 0.5)), 30, 6);
   await btn('mouseup', 0); await frames(2);
-  o.expect('無効な場所で離すと元の場所へ戻る（外れない）', [await chipIds(), await ev(() => BENCH.open.mod.anims.some((a) => a.kind === 'return'))], [['adrenaline'], true]);
+  o.expect('その場で離すと外れて落ちる（棚へ運ばなくてよい）', [await chipIds(), await ev(() => upgEquipped('adrenaline')), await ev(() => BENCH.open.mod.anims.some((a) => a.kind === 'fall'))], [[], false, true]);
+  const y0 = await ev(() => benchToScreen(BENCH.open.mod.anims.find((a) => a.kind === 'fall').ghost.position)[1]);
+  await frames(8);
+  const y1 = await ev(() => { const a = BENCH.open.mod.anims.find((q) => q.kind === 'fall'); return a ? benchToScreen(a.ghost.position)[1] : 99999; });
+  o.expectTrue('下へ落ちていく', y1 > y0, [y0, y1]);
   await settle();
-  o.expect('戻ったあと見た目も付いている', await ev(() => benchObjOf('adrenaline').visible), true);
+  o.expect('画面の外へ消えたら所持品に戻る（行が光る・複製は残らない）', [await ev(() => { const li = [...benchUi.invList.children].find((q) => q.dataset.id === 'adrenaline'); return [li.classList.contains('back'), li.classList.contains('eq')]; }), await ghosts(), await ev(() => upgOwned('adrenaline'))], [[true, false], 0, true]);
+  // パーツも同じ（その場で離すと落ちる）
+  await dragFromList('vulcan', await partScreen('vulcan')); await settle();
+  const vp = await partScreen('vulcan');
+  await moveTo(vp[0], vp[1]); await btn('mousedown', 0);
+  const thV = await ev(() => BENCH.open.mod.pull.threshold);
+  await moveTo(vp[0] + thV * 1.3, vp[1] - thV * 0.3, 8);
+  await moveTo(await ev(() => Math.round(innerWidth * 0.55)), 40, 6);
+  await btn('mouseup', 0); await frames(2);
+  o.expect('パーツもその場で離すと落ちて外れる（同じスロットのメガビームは先に外れていた）', [await ev(() => UPG.save.parts.headAction), await ev(() => BENCH.open.mod.anims.some((a) => a.kind === 'fall'))], [null, true]);
+  await settle();
+  o.expect('（バルカン砲は所持品）', await ev(() => upgOwned('vulcan') && !upgEquipped('vulcan')), true);
+  // アドレナリンを元の場所に付け直しておく
+  await dragFromList('adrenaline', await headScreen(pA)); await settle();
+  o.expect('付け直せる', await chipIds(), ['adrenaline']);
   // 抜いて別の場所へ刺し直す
   const p0 = await ev(() => upgChipEntry('adrenaline').p.slice());
   const as1 = await chipScreen('adrenaline', 1.06);
