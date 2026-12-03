@@ -120,7 +120,7 @@ const { setup } = require('./bt');
   o.expect('1-1 に入れる', await ev(() => STG.area), '1-1');
   o.expect('旧チップはステージに無い', await ev(() => [STG.def.chips, STG.L.chipPickups]), [undefined, undefined]);
   await toSafe();
-  o.expect('セーフルームへ戻れる（戻った位置で経験値の塊を拾わない）', [await ev(() => STG.area), await ev(() => STG.L.xpOrbs.filter((q) => q.got && Math.hypot(q.g.position.x - playerPos.x, q.g.position.z - playerPos.z) < 1).length)], ['safe', 0]);
+  o.expect('セーフルームへ戻れる', await ev(() => STG.area), 'safe');
 
   o.section('A：機械の起動・HOME・専用カメラ・操作の遮断');
   await benchFront();
@@ -184,14 +184,76 @@ const { setup } = require('./bt');
   await ev(() => { UPG.save.xp = 0; UPG.save.totalXp = 0; upgSave(); });
 
   /* ================= B：XP・経験値の塊・購入 ================= */
-  o.section('B：敵を倒すと XP（1体につき1回）');
+  o.section('B：敵を倒すと首の断面から経験値の塊が吹き出す（XP は拾ったときに入る）');
   await key('KeyG', 400);
-  await enemyAhead(3);
+  await enemyAhead(1.2);
+  const neckY = await ev(() => { const v = new THREE.Vector3(); window.__en.parts.HEAD.getWorldPosition(v); return v.y - 0.16; });
   await ev(() => applyDamage(window.__en, 999));
-  await wait(200);
-  o.expect('倒すと +250 XP（通常の敵）', (await save()).xp, 250);
-  await ev(() => { applyDamage(window.__en, 999); upgOnEnemyKilled(window.__en); killEnemy(window.__en); });
-  o.expect('同じ敵から二重に入らない', (await save()).xp, 250);
+  o.expect('倒した瞬間は XP は増えない（直接は足さない）', [(await save()).xp, await ev(() => UPG.drops.length + UPG.dropQueue.length)], [0, 5]);
+  await o.waitFor(() => UPG.drops.length >= 1, 2000);
+  const d0 = await ev(() => UPG.drops.map((d) => [d.from.y, d.v0.y]));
+  o.expectTrue('首の断面の高さから上向きに勢いよく出る', d0.length >= 1 && d0.every(([y, vy]) => Math.abs(y - neckY) < 0.25 && vy > 2), [neckY, d0]);
+  await o.waitFor(() => UPG.dropQueue.length === 0, 2000);
+  o.expect('噴水のように順に出る（全部出そろう）', await ev(() => [UPG.drops.length, UPG.dropQueue.length]), [5, 0]);
+  const spread = await ev(() => { const xs = UPG.drops.map((d) => d.g.position.x), zs = UPG.drops.map((d) => d.g.position.z), vs = UPG.drops.map((d) => d.vel.y);
+    return [Math.max(...xs) - Math.min(...xs) > 0.05 || Math.max(...zs) - Math.min(...zs) > 0.05, Math.max(...vs) - Math.min(...vs) > 0.1]; });
+  o.expect('向き・速さにばらつきがある', spread, [true, true]);
+  await wait(250);
+  o.expect('吹き出した直後は至近距離でも吸い寄せない（噴出が見える）', await ev(() => [UPG.drops.every((d) => d.state !== 'attract'), UPG.save.xp]), [true, 0]);
+  // 遠くへ離れて、着地・弾み・浮遊を見る
+  await ev(() => { playerPos.z += 9; });
+  await o.waitFor(() => UPG.drops.length && UPG.drops.every((d) => d.state === 'rest'), 5000);
+  o.expect('着地して弾み、浮いて回る（置いてある塊と同じ状態）', await ev(() => [UPG.drops.every((d) => d.bounces >= 1 && d.state === 'rest'), UPG.drops.every((d) => Math.abs(d.g.position.y - UPG_CFG.xpDrop.restY) < 0.1)]), [true, true]);
+  o.expect('同じモデル（置いてある塊と同じ形）', await ev(() => UPG.drops.every((d) => d.core.geometry.type === 'OctahedronGeometry')), true);
+  o.expect('壁や場外には入らない', await ev(() => UPG.drops.every((d) => !upgOrbBlocked(d.g.position.x, d.g.position.z))), true);
+  o.expect('倒した敵の分は合計 250XP', await ev(() => UPG.drops.reduce((a, d) => a + d.xp, 0)), 250);
+  // 近づくと吸い寄せられる（ゆっくり動き出して加速、プレイヤーが動いても追う）
+  const tgt = await ev(() => { const d = UPG.drops[0].g.position; return [d.x, d.z]; });
+  await ev((t) => { playerPos.set(t[0], 0, t[1] + UPG_CFG.xpOrb.attractDist - 0.3); }, tgt);
+  await frames(2);
+  const sp1 = await ev(() => { const d = UPG.drops.find((q) => q.state === 'attract'); return d ? d.speed : null; });
+  await frames(4);
+  const sp2 = await ev(() => { const d = UPG.drops.find((q) => q.state === 'attract'); return d ? d.speed : 99; });
+  o.expectTrue('吸い寄せ：ゆっくり始まり、加速する', sp1 !== null && sp1 < 3 && sp2 > sp1, [sp1, sp2]);
+  await ev(() => { playerPos.x += 1.5; });
+  await o.waitFor(() => UPG.save.xp >= 50, 3000);
+  o.expectTrue('プレイヤーが動いても追って届く（届いた瞬間に XP）', (await save()).xp >= 50, (await save()).xp);
+  // 残りを拾う
+  for (let k = 0; k < 6 && await ev(() => UPG.drops.length); k++) {
+    await ev(() => { const d = UPG.drops[0]; if (d) playerPos.set(d.g.position.x, 0, d.g.position.z + 1); });
+    await wait(500);
+  }
+  o.expect('全部拾うとちょうど +250 XP（通常の敵）', [(await save()).xp, await ev(() => UPG.drops.length)], [250, 0]);
+  await ev(() => { upgOnEnemyKilled(window.__en); killEnemy(window.__en); });
+  await frames(3);
+  o.expect('同じ敵から二重に出ない', await ev(() => UPG.drops.length + UPG.dropQueue.length), 0);
+  o.expect('強い敵ほど多く出る（合計 XP は 250 / 600 / 3000 のまま）', await ev(() => {
+    const out = [];
+    for (const t of [{}, { strong: true }, { boss: true }]) {
+      upgClearDrops();
+      const en = Object.assign({ group: { position: new THREE.Vector3(playerPos.x, 0, playerPos.z - 6) } }, t);
+      upgOnEnemyKilled(en, new THREE.Vector3(playerPos.x, 1.6, playerPos.z - 6));
+      out.push([UPG.dropQueue.length, UPG.dropQueue.reduce((a, q) => a + q.xp, 0)]);
+    }
+    upgClearDrops();
+    return out;
+  }), [[5, 250], [10, 600], [30, 3000]]);
+  o.expect('個数を変えても合計は同じ（端数も失わない）', await ev(() => { const c = UPG_CFG.xpDrop.count.normal; UPG_CFG.xpDrop.count.normal = 7; upgSpawnDrops(new THREE.Vector3(0, -50, 0), 250, 7); const r = [UPG.dropQueue.length, UPG.dropQueue.reduce((a, q) => a + q.xp, 0)]; UPG_CFG.xpDrop.count.normal = c; upgClearDrops(); return r; }), [7, 250]);
+  // 頭モードでも吸い寄せて拾える
+  await key('KeyG', 400);
+  await toHead();
+  await ev(() => { const en = enemies.find((e) => !e.boss && e.state !== E.DEAD && e.group.visible); en.cooldown = 99; en.group.position.set(headPos.x, 0, headPos.z - 1.6); window.__en = en; applyDamage(en, 999); });
+  await o.waitFor(() => UPG.save.xp >= 500 || (UPG.drops.length === 0 && UPG.dropQueue.length === 0), 6000);
+  for (let k = 0; k < 6 && await ev(() => UPG.drops.length); k++) {
+    await ev(() => { const d = UPG.drops[0]; if (d) playerPos.set(d.g.position.x, 0, d.g.position.z + 0.8); });
+    await wait(600);
+  }
+  o.expect('頭モードでも拾える（+250 XP）', (await save()).xp, 500);
+  // 場所を移ると、拾われていない塊は片付く
+  await key('KeyG', 400);
+  await enemyAhead(6); await ev(() => applyDamage(window.__en, 999)); await frames(3);
+  await toSafe();
+  o.expect('ステージへ移ると残った塊は片付く（XP は増えない）', [await ev(() => UPG.drops.length + UPG.dropQueue.length), (await save()).xp], [0, 500]);
   await ev(() => { UPG.save.xp = 0; UPG.save.totalXp = 0; upgSave(); });
 
   o.section('B：経験値の塊（セーフルームに 100 個 × 100XP）');
@@ -217,7 +279,8 @@ const { setup } = require('./bt');
   const xpNow = (await save()).xp;
   const gotPos = await ev(() => STG.L.xpOrbs.filter((q) => q.got).map((q) => [q.g.position.x, q.g.position.z]));
   for (const [x, z] of gotPos) { await ev(([x, z]) => { playerPos.set(x, 0, z); }, [x, z]); await frames(2); }
-  o.expect('取った塊は二度と取れない（XP が増えない）', (await save()).xp, xpNow);
+  o.expect('取った塊は二度と取れない（XP は拾った個数ぶんだけ・重複なし）', await ev(() => { const c = UPG.save.collected.safe; return [UPG.save.xp === c.length * 100, new Set(c).size === c.length]; }), [true, true]);
+  void xpNow;
   // 頭モード：西の列を進んで取る
   await tp(-4.9, -5.6, 180, 0);
   await toHead();
@@ -230,6 +293,7 @@ const { setup } = require('./bt');
   // 残りも実際に触れて取る（その場へ移動して数フレーム待つ。XP を直接足さない）
   const left = await ev(() => STG.L.xpOrbs.filter((q) => !q.got).map((q) => [q.g.position.x, q.g.position.z]));
   for (const [x, z] of left) { await ev(([x, z]) => { playerPos.set(x, 0, z); }, [x, z]); await frames(2); }
+  await o.waitFor(() => STG.L.xpOrbs.every((q) => q.got), 4000);   // 吸い寄せの途中の塊が届くまで
   o.expect('100個すべて拾って 10,000XP', [await ev(() => UPG.save.collected.safe.length), (await save()).xp], [100, 10000]);
   o.expect('塊は全部消えた', await ev(() => STG.L.xpOrbs.filter((q) => q.g.visible).length), 0);
   await toSafe();
@@ -650,7 +714,7 @@ const { setup } = require('./bt');
   await o.waitFor(() => !!possess, 3000);
   await o.waitFor(() => state === 'HUMAN' && !possess, 6000);
   const sv = await save();
-  o.expect('体を入れ替えても同じ（倒した敵の XP だけ増える）', [sv.owned, sv.parts, sv.chips, sv.xp - snap.xp, await rigOk()], [snap.owned, snap.parts, snap.chips, 250, true]);
+  o.expect('体を入れ替えても同じ', [sv.owned, sv.parts, sv.chips, await rigOk()], [snap.owned, snap.parts, snap.chips, true]);
   Object.assign(snap, sv);
   await ev(() => { stageEnterArea('1-1'); });
   await o.waitFor(() => !STG.fade && STG.area === '1-1', 10000);

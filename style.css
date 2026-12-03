@@ -647,6 +647,9 @@ body.manual-on #compass { display: none; }
   display: flex; flex-direction: column; gap: 2px; min-width: 150px;
 }
 #upgToast b { font-size: 20px; color: #b8ff9a; letter-spacing: 0.04em; }
+#upgToast.pop b { animation: upgPop 0.18s ease-out; }
+@keyframes upgPop { 0% { transform: scale(1.35); color: #ffffff; } 100% { transform: scale(1); } }
+#upgToast b { display: inline-block; transform-origin: left center; }
 #upgToast span { font-size: 12px; color: #a8b8a0; }
 #upgSkill {
   position: fixed; left: 50%; bottom: 196px; transform: translateX(-50%);
