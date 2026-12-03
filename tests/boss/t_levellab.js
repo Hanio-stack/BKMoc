@@ -238,7 +238,9 @@ const synth = JSON.parse(fs.readFileSync(path.join(FIX, 'synthetic', 'two-rooms.
   r = await bad("c.floors[0].items.find((i) => i.id === 'e2').mock.raw.arms = ['laser', 'fist'];"); o.expect('知らない腕の種類は警告', [r.ok, has(r.warnings, 'laser')], [true, true]);
 
   o.section('ローカル取り込み：受付から JSON ファイルを選ぶ（このブラウザだけ・ID は local-）');
-  const save0 = await ev(() => BKUpg.dump());
+  // XP と拾った塊は除いて比べる（セーフルームの経験値の塊は近づくと吸い寄せられて拾えるため）
+  const upgSave0 = () => ev(() => { const d = BKUpg.dump(); delete d.xp; delete d.totalXp; delete d.collected; return d; });
+  const save0 = await upgSave0();
   const tmp = path.join(require('os').tmpdir(), 'bk-ll-synthetic.json');
   fs.writeFileSync(tmp, JSON.stringify(synth));
   await tp(-5.2, 0, 90); await pickLabel('会話する'); await key('KeyF', 300);
@@ -257,7 +259,7 @@ const synth = JSON.parse(fs.readFileSync(path.join(FIX, 'synthetic', 'two-rooms.
   fs.writeFileSync(tmp, JSON.stringify(synth2));
   await ev((t) => levelLabImportText(t, 'bk-ll-synthetic.json'), JSON.stringify(synth2));
   o.expect('読み込み直すと更新（ほかのステージは変わらない）', await ev(([id, sid]) => [BK_STAGES[id].version, BK_STAGES[id].spaces.find((s) => s.id === 'roomA').name, BK_STAGES[sid].spaces.find((s) => s.id === 'roomA').name, BK_STAGES['ll-1-3'].version], [lr.id, sid]), [2, '前室（修正版）', '前室', 1]);
-  o.expect('アップグレードのセーブはそのまま', await ev(() => BKUpg.dump()), save0);
+  o.expect('アップグレードのセーブはそのまま（所持・装着）', await upgSave0(), save0);
   await page.reload(); await wait(1500); await page.click('#startOverlay'); await wait(500);
   await ev(() => BK_LEVELLAB.ready);
   o.expect('再読み込み後：ローカルは残る・公開はそのまま', await ev((id) => [!!BK_STAGES[id], BK_STAGES[id] && BK_STAGES[id].spaces.find((s) => s.id === 'roomA').name, !!BK_STAGES['ll-1-3'], BK_STAGES['ll-1-3'].version], lr.id), [true, '前室（修正版）', true, 1]);

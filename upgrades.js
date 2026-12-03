@@ -4,7 +4,8 @@
 
    ループ：XP を集める → 機械で買う（所持品になる） → 機械の「付け替え」で頭に付ける → 見た目と性能が変わる
 
-   ・XP          敵を倒す（1体につき1回）／「経験値の塊」に触れる（ステージデータ xpOrbs。どのステージにも置ける）
+   ・XP          「経験値の塊」を拾う。敵を倒すと首の断面から吹き出す（1体につき1回）。ステージデータ xpOrbs でどのステージにも置ける
+                 近づくと吸い寄せられ、届いた瞬間に XP が入る
    ・アイテム    UPG_ITEMS にデータで定義する。種類は chip（チップ）と part（改造パーツ）
                  購入しただけでは付かない。付け替え画面で装着する
    ・チップ      頭の好きな場所に刺す（attach:'free'）。上限は UPG_CFG.chipLimit ＋ セーブの chipLimitBonus（物語で増やせる）
@@ -27,10 +28,32 @@ const UPG_CFG = {
   xpAnimTime: 0.65,        // 購入で XP の表示が減っていく時間(s)
   chipLimit: 2,            // チップの装着上限（最初）。物語で増やすときはセーブの chipLimitBonus を足す
   xpOrb: {
-    value: 100,            // 1個の XP（データで xp を書けばそちら）
-    radius: 0.62,          // 触れたと見なす水平距離(m)
+    value: 100,            // 置いてある塊1個の XP（データで xp を書けばそちら）
+    radius: 0.55,          // 触れたと見なす距離(m)（吸い寄せが届く前に触れた場合も取れる）
     headReach: 0.95,       // 頭モードの上下の届く範囲(m)
     streakTime: 1.1,       // 続けて取ったときに音が上がっていく間隔(s)
+    // 吸い寄せ（置いてある塊・敵から出た塊の両方）
+    attractDist: 2.6,      // この距離まで近づくと吸い寄せ始める(m)
+    attractSpeed0: 0.8,    // 吸い寄せの初速(m/s)（ゆっくり動き出す）
+    attractAccel: 22,      // 吸い寄せの加速度(m/s^2)（近づくほど速くなる）
+    attractMax: 16,        // 吸い寄せの最高速度(m/s)
+    collectDist: 0.28,     // プレイヤーに届いたと見なす距離(m)
+  },
+  // 敵を倒したときに首の断面から吹き出す塊（XP の合計は UPG_CFG.xp のまま。1個あたり = 合計 / 個数）
+  xpDrop: {
+    count: { normal: 5, strong: 10, boss: 30 },   // ドロップ数（強い敵ほど多い）
+    spurt: 0.32,           // 全部を吹き出し終えるまでの時間(s)（噴水のように順に出る）
+    upSpeed: 4.6,          // 上向きの初速(m/s)
+    upJitter: 1.4,         // 上向きの初速のばらつき(±m/s)
+    outSpeed: 1.4,         // 横向きの初速(m/s)
+    outJitter: 0.8,        // 横向きの初速のばらつき(±m/s)
+    spread: 0.45,          // 吹き出す向きのばらつき（真上からの傾き rad の最大）
+    gravity: 13,           // 重力(m/s^2)
+    bounce: 0.42,          // 着地のバウンドの強さ（上下の速度の残る割合）
+    friction: 0.6,         // 着地のたびに横の速度が残る割合
+    restY: 0.55,           // 着地後に浮いている高さ(m)
+    grace: 0.65,           // 吹き出してから吸い寄せが始まるまでの猶予(s)（至近距離でも噴出が見える）
+    life: 90,              // 拾われないまま消えるまで(s)
   },
   jet: {
     fuel: 1.5,            // 連続で飛べる時間(s)
@@ -442,81 +465,242 @@ function upgAddXp(n) {
   return n;
 }
 // 敵が倒れた（1体につき1回だけ。生き返らせるときは en.xpPaid を false に戻す）
-function upgOnEnemyKilled(en) {
+// 敵が倒れた（頭がなくなった瞬間）。XP は直接足さず、首の断面から経験値の塊を吹き出す。
+// 1体につき1回だけ（生き返らせるときは en.xpPaid を false に戻す）。neck：首の断面の位置（無ければ頭の位置から求める）
+function upgOnEnemyKilled(en, neck) {
   if (!en || en.xpPaid) return;
   en.xpPaid = true;
-  const gain = upgAddXp(UPG_CFG.xp[upgEnemyType(en)] || 0);
-  if (gain) upgToast('+' + gain.toLocaleString() + ' XP', UPG.save.xp.toLocaleString() + ' XP');
+  const type = upgEnemyType(en);
+  const total = UPG_CFG.xp[type] || 0;
+  if (total <= 0) return;
+  const at = neck ? neck.clone() : upgEnemyNeck(en);
+  upgSpawnDrops(at, total, UPG_CFG.xpDrop.count[type] || 1);
+}
+// 首の断面の位置（頭の中心から少し下）
+function upgEnemyNeck(en) {
+  const at = new THREE.Vector3();
+  const head = (en.parts && en.parts.HEAD) || en.head;
+  if (head) { head.getWorldPosition(at); at.y -= 0.16; }
+  else { at.copy(en.group.position); at.y += 1.7; }
+  return at;
 }
 
 /* =========================================================
-   経験値の塊（汎用。ステージデータ xpOrbs: [{ id, x, z, y?, xp? }] に置けば、どのステージにも出る）
-   触れるだけで取れる（人間・頭のどちらでも）。取ったものはセーブに残り、二度は取れない
+   経験値の塊
+   ・置いてある塊（汎用。ステージデータ xpOrbs: [{ id, x, z, y?, xp? }] に置けば、どのステージにも出る）
+     取ったものはセーブに残り、二度は取れない
+   ・敵から出る塊（倒したときに首の断面から吹き出す。放物線で飛び、床で弾んで浮く。ステージを出ると消える）
+   どちらも近づくと吸い寄せられ、プレイヤーに届いた瞬間に XP が入る（人間・頭のどちらでも）
    ========================================================= */
-let _orbGeo = null, _orbMat = null, _orbHaloMat = null;
+let _orbGeo = null, _orbMat = null, _orbHaloMat = null, _orbHaloGeo = null;
 function upgOrbCollected(stageId, id) { const c = UPG.save.collected[stageId]; return !!(c && c.includes(id)); }
-function upgBuildXpOrbs(L) {
-  L.xpOrbs = [];
-  const list = L.def.xpOrbs || [];
-  if (!list.length) return;
+function upgMakeOrbMesh() {
   if (!_orbGeo) {
     _orbGeo = new THREE.OctahedronGeometry(0.11, 0);
     _orbMat = new THREE.MeshLambertMaterial({ color: 0x7ae0ff, emissive: 0x1a6a88 });
+    _orbHaloGeo = new THREE.SphereGeometry(0.2, 10, 8);
     _orbHaloMat = new THREE.MeshBasicMaterial({ color: 0x8ae8ff, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending });
   }
+  const g = new THREE.Group();
+  const core = new THREE.Mesh(_orbGeo, _orbMat);
+  const halo = new THREE.Mesh(_orbHaloGeo, _orbHaloMat);
+  g.add(core); g.add(halo);
+  return { g, core, halo };
+}
+function upgBuildXpOrbs(L) {
+  L.xpOrbs = [];
+  const list = L.def.xpOrbs || [];
   const seen = new Set();
   for (const d of list) {
     if (!d || !d.id || seen.has(d.id)) { console.warn('[BK] 経験値の塊の id が無い／重複', L.def.id, d); continue; }
     seen.add(d.id);
-    const g = new THREE.Group();
+    const { g, core, halo } = upgMakeOrbMesh();
     const y = typeof d.y === 'number' ? d.y : 0.85;
     g.position.set(L.X(d.x), y, L.Z(d.z));
-    const core = new THREE.Mesh(_orbGeo, _orbMat);
-    g.add(core);
-    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), _orbHaloMat);
-    g.add(halo);
     L.group.add(g);
-    L.xpOrbs.push({ id: d.id, xp: _num(d.xp) || UPG_CFG.xpOrb.value, g, core, y, phase: (seen.size * 0.37) % (Math.PI * 2), got: upgOrbCollected(L.def.id, d.id) });
+    const got = upgOrbCollected(L.def.id, d.id);
+    L.xpOrbs.push({ kind: 'placed', home: g.position.clone(), id: d.id, stage: L.def.id, xp: _num(d.xp) || UPG_CFG.xpOrb.value, g, core, halo, y, phase: (seen.size * 0.37) % (Math.PI * 2),
+      state: got ? 'got' : 'rest', got });
   }
 }
+
+/* --- 敵から吹き出す塊 --- */
+UPG.drops = [];          // いまある吹き出した塊
+UPG.dropZone = null;     // 塊が出た場所（ステージ・デモ・検証室・ハブ）。変わったら片付ける
+UPG.dropQueue = [];      // 吹き出す順番待ち（噴水のように少しずつ出す）
+function upgZoneKey() {
+  if (typeof STG !== 'undefined' && STG.area) return 'stg:' + STG.area;
+  if (typeof DEMO !== 'undefined' && DEMO.active) return 'demo';
+  if (typeof LAB !== 'undefined' && LAB.active) return 'lab';
+  return 'hub';
+}
+// 塊が入ってはいけない場所か（壁の中・家具の中・閉じた扉・場外）
+function upgOrbBlocked(x, z) {
+  if (typeof STG !== 'undefined' && STG.area) return typeof stageWalkable === 'function' && !stageWalkable(x, z, false) && !stageWalkable(x, z, true);
+  if (typeof DEMO !== 'undefined' && DEMO.active) return Math.abs(x - DEMO.cx) > DEMO.half - 0.3;
+  if (typeof LAB !== 'undefined' && LAB.active) return Math.abs(x - LAB.cx) > LAB.hw - 0.3 || Math.abs(z - LAB.cz) > LAB.hd - 0.3;
+  return typeof walkableAt === 'function' && !walkableAt(x, z, false);
+}
+// その場所の床の高さ（ステージの段差のある空間）
+function upgFloorAt(x, z) {
+  if (typeof STG !== 'undefined' && STG.L) {
+    const sp = STG.L.spaces.find((q) => q.type !== 'view' && inR(q, x, z));
+    if (sp && sp.fy) return sp.fy;
+  }
+  return 0;
+}
+// 首の断面から total XP を count 個に分けて吹き出す（端数は先頭の塊に足すので合計は必ず total）
+function upgSpawnDrops(at, total, count) {
+  const c = UPG_CFG.xpDrop;
+  count = Math.max(1, Math.min(total, Math.floor(count)));
+  const base = Math.floor(total / count), extra = total - base * count;
+  if (UPG.dropZone !== upgZoneKey()) upgClearDrops();
+  UPG.dropZone = upgZoneKey();
+  for (let i = 0; i < count; i++) UPG.dropQueue.push({ at: at.clone(), xp: base + (i < extra ? 1 : 0), delay: count > 1 ? c.spurt * i / (count - 1) : 0 });
+  upgSfx('spurt', count);
+  upgSparkle(at, 14);
+}
+function upgEmitDrop(q) {
+  const c = UPG_CFG.xpDrop;
+  const { g, core, halo } = upgMakeOrbMesh();
+  g.position.copy(q.at);
+  g.scale.setScalar(0.4);
+  scene.add(g);
+  // 真上から少し傾けた向きへ、速さにばらつきを持たせて吹き出す
+  const ang = Math.random() * Math.PI * 2, tilt = Math.random() * c.spread;
+  const out = c.outSpeed + (Math.random() * 2 - 1) * c.outJitter;
+  const up = c.upSpeed + (Math.random() * 2 - 1) * c.upJitter;
+  const vel = new THREE.Vector3(Math.cos(ang) * (out + Math.sin(tilt) * 2), up * Math.cos(tilt), Math.sin(ang) * (out + Math.sin(tilt) * 2));
+  UPG.drops.push({ kind: 'drop', from: q.at.clone(), v0: vel.clone(), xp: q.xp, g, core, halo, vel, spin: (Math.random() - 0.5) * 18, state: 'fly', t: 0, grace: c.grace, phase: Math.random() * 6.28, y: c.restY, bounces: 0 });
+}
+function upgClearDrops() {
+  for (const o of UPG.drops) scene.remove(o.g);
+  UPG.drops = []; UPG.dropQueue = [];
+}
+// 飛んでいる塊：放物線・壁で跳ね返る・床で弾む → 止まったら浮いて回る
+function upgFlyDrop(o, dt) {
+  const c = UPG_CFG.xpDrop, p = o.g.position;
+  o.vel.y -= c.gravity * dt;
+  const nx = p.x + o.vel.x * dt, nz = p.z + o.vel.z * dt;
+  if (upgOrbBlocked(nx, p.z)) o.vel.x *= -0.35; else p.x = nx;
+  if (upgOrbBlocked(p.x, nz)) o.vel.z *= -0.35; else p.z = nz;
+  p.y += o.vel.y * dt;
+  o.core.rotation.y += o.spin * dt; o.core.rotation.x += o.spin * 0.6 * dt;
+  o.g.scale.setScalar(Math.min(1, o.g.scale.x + dt * 5));
+  const floor = upgFloorAt(p.x, p.z) + 0.12;
+  if (p.y <= floor && o.vel.y < 0) {
+    p.y = floor;
+    o.bounces++;
+    if (o.vel.y < -1.2 && o.bounces < 4) {
+      o.vel.y = -o.vel.y * c.bounce;            // 軽く弾む
+      o.vel.x *= c.friction; o.vel.z *= c.friction;
+      if (o.bounces === 1) upgSfx('land');
+    } else {                                     // 止まった → ふわっと浮き上がって、置いてある塊と同じく漂う
+      o.state = 'rise'; o.t = 0; o.vel.set(0, 0, 0);
+      o.y = upgFloorAt(p.x, p.z) + c.restY;
+    }
+  }
+}
+// プレイヤーの吸い込み口（人間：胸の高さ、頭：頭の中心）
+function upgPlayerSink(out) {
+  if (state === S.HEAD) return out.copy(headPos);
+  return out.set(playerPos.x, (playerPos.y || 0) + 1.05, playerPos.z);
+}
+const _sink = new THREE.Vector3(), _dv = new THREE.Vector3();
+// 塊1個の毎フレーム。take：いま拾える状態か。done(o) は届いたとき
+function upgStepOrb(o, dt, rdt, take, done) {
+  const X = UPG_CFG.xpOrb;
+  o.core.rotation.y += rdt * 2.4;
+  if (o.grace > 0) o.grace -= rdt;
+  if (o.state === 'fly') upgFlyDrop(o, rdt);
+  else if (o.state === 'rise') {
+    o.t += rdt;
+    const p = o.g.position;
+    p.y += (o.y - p.y) * Math.min(1, rdt * 6);
+    if (o.t > 0.5) o.state = 'rest';
+  } else if (o.state === 'rest') o.g.position.y = o.y + Math.sin(UPG.t * 2.6 + o.phase) * 0.06;
+  if (!take) { if (o.state === 'attract') { o.state = o.kind === 'drop' ? 'rise' : 'rest'; o.t = 0; } return; }
+  upgPlayerSink(_sink);
+  const p = o.g.position;
+  const d = p.distanceTo(_sink);
+  const head = state === S.HEAD;
+  if (o.state !== 'attract') {
+    if (o.grace > 0) return;                               // 吹き出した直後は吸わない（噴出を見せる）
+    const hd = Math.hypot(p.x - _sink.x, p.z - _sink.z);
+    const touch = hd < X.radius && (!head || Math.abs(p.y - headPos.y) < X.headReach) && (head || p.y < _sink.y + 1.2);
+    if (d > X.attractDist && !touch) return;
+    o.state = 'attract'; o.speed = X.attractSpeed0;
+  }
+  // 吸い寄せ：ゆっくり動き出して、近づくほど加速。プレイヤーが動いても追う
+  o.speed = Math.min(X.attractMax, o.speed + X.attractAccel * rdt);
+  _dv.copy(_sink).sub(p);
+  const step = o.speed * rdt;
+  if (d <= X.collectDist || step >= d) { done(o); return; }
+  p.addScaledVector(_dv.multiplyScalar(1 / d), step);
+  o.g.scale.setScalar(0.55 + 0.45 * Math.min(1, d / 1.2));   // 吸い込まれる直前に小さく
+  o.core.rotation.y += rdt * o.speed * 1.5;
+}
 function upgCollectOrb(L, o) {
-  if (o.got || upgOrbCollected(L.def.id, o.id)) { o.got = true; return false; }
-  o.got = true;
-  (UPG.save.collected[L.def.id] = UPG.save.collected[L.def.id] || []).push(o.id);
-  upgAddXp(o.xp);
-  const st = UPG.orbStreak;
-  st.n = st.t > 0 ? st.n + 1 : 0;
-  st.sum = st.t > 0 ? st.sum + o.xp : o.xp;
-  st.t = UPG_CFG.xpOrb.streakTime;
-  upgSfx('orb', st.n);
-  upgSparkle(o.g.position);
-  upgToast('+' + st.sum.toLocaleString() + ' XP', UPG.save.xp.toLocaleString() + ' XP');
+  if (o.got) return false;
+  if (o.kind === 'placed') {
+    if (upgOrbCollected(L.def.id, o.id)) { o.got = true; o.state = 'got'; o.g.visible = false; return false; }
+    (UPG.save.collected[L.def.id] = UPG.save.collected[L.def.id] || []).push(o.id);
+  }
+  o.got = true; o.state = 'got';
+  o.g.visible = false;
+  upgGainXp(o.xp, o.g.position);
   return true;
 }
-function upgUpdateXpOrbs(rdt) {
-  if (UPG.orbStreak.t > 0) UPG.orbStreak.t -= rdt;
-  if (typeof STG === 'undefined' || !STG.L || !STG.L.xpOrbs) return;
-  const L = STG.L;
+// 塊が届いた：XP を足し、音（続けて取るほど音階が上がる）・光・通知
+const UPG_ORB_SCALE = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24];
+function upgGainXp(xp, at) {
+  upgAddXp(xp);
+  const st = UPG.orbStreak;
+  st.n = st.t > 0 ? st.n + 1 : 0;
+  st.sum = st.t > 0 ? st.sum + xp : xp;
+  st.t = UPG_CFG.xpOrb.streakTime;
+  upgSfx('orb', UPG_ORB_SCALE[Math.min(st.n, UPG_ORB_SCALE.length - 1)]);
+  upgSparkle(at, 6);
+  upgToast('+' + st.sum.toLocaleString() + ' XP', UPG.save.xp.toLocaleString() + ' XP');
+  upgUi.toast.classList.remove('pop'); void upgUi.toast.offsetWidth; upgUi.toast.classList.add('pop');
+}
+function upgCanTakeOrbs() {
   const head = state === S.HEAD && !headDead;
   const human = upgHumanBody() && player.hp > 0;
-  const px = head ? headPos.x : playerPos.x, pz = head ? headPos.z : playerPos.z;
-  const r = UPG_CFG.xpOrb.radius;
-  const canTake = (head || human) && !(STG.fade || STG.dead > 0) && !(typeof BENCH !== 'undefined' && BENCH.open);
-  for (const o of L.xpOrbs) {
-    if (o.got) { if (o.g.visible) o.g.visible = false; continue; }
-    o.core.rotation.y += rdt * 2.4;
-    o.g.position.y = o.y + Math.sin(UPG.t * 2.6 + o.phase) * 0.06;
-    if (!canTake) continue;
-    const dx = o.g.position.x - px, dz = o.g.position.z - pz;
-    if (dx * dx + dz * dz > r * r) continue;
-    if (head && Math.abs(o.g.position.y - headPos.y) > UPG_CFG.xpOrb.headReach) continue;
-    upgCollectOrb(L, o);
+  if (!(head || human)) return false;
+  if (typeof STG !== 'undefined' && (STG.fade || STG.dead > 0)) return false;
+  if (typeof BENCH !== 'undefined' && BENCH.open) return false;
+  return true;
+}
+function upgUpdateXpOrbs(dt, rdt) {
+  if (UPG.orbStreak.t > 0) UPG.orbStreak.t -= rdt;
+  const take = upgCanTakeOrbs();
+  // 置いてある塊
+  if (typeof STG !== 'undefined' && STG.L && STG.L.xpOrbs) {
+    const L = STG.L;
+    for (const o of L.xpOrbs) {
+      if (o.got) { if (o.g.visible) o.g.visible = false; continue; }
+      upgStepOrb(o, dt, rdt, take, (q) => upgCollectOrb(L, q));
+    }
+  }
+  // 吹き出した塊（場所が変わったら片付ける）
+  if (UPG.dropZone && UPG.dropZone !== upgZoneKey()) { upgClearDrops(); UPG.dropZone = null; }
+  for (let i = 0; i < UPG.dropQueue.length; i++) {
+    const q = UPG.dropQueue[i];
+    q.delay -= rdt;
+    if (q.delay <= 0) { upgEmitDrop(q); UPG.dropQueue.splice(i--, 1); }
+  }
+  for (let i = 0; i < UPG.drops.length; i++) {
+    const o = UPG.drops[i];
+    o.life = (o.life || 0) + rdt;
+    upgStepOrb(o, dt, rdt, take, (q) => { q.got = true; q.state = 'got'; scene.remove(q.g); upgGainXp(q.xp, q.g.position); });
+    if (o.got || o.life > UPG_CFG.xpDrop.life) { if (!o.got) scene.remove(o.g); UPG.drops.splice(i--, 1); }
   }
 }
 // 取ったときのきらめき（小さな粒が散って消える）
 const _sparks = [];
-function upgSparkle(pos) {
-  for (let i = 0; i < 10; i++) {
+function upgSparkle(pos, n) {
+  for (let i = 0; i < (n || 10); i++) {
     let s = _sparks.find((q) => q.life <= 0);
     if (!s) {
       if (_sparks.length > 80) break;
@@ -619,7 +803,9 @@ function upgSfx(kind, n) {
     src.connect(f); f.connect(g); g.connect(out); src.start(s); src.stop(s + dur + 0.02);
   };
   switch (kind) {
-    case 'orb': { const f = 990 * Math.pow(2, Math.min(12, n || 0) / 12); tone('square', f, f, 0.06, 0.16); tone('square', f * 1.5, f * 1.5, 0.16, 0.14, 0.05); break; }
+    case 'orb': { const f = 880 * Math.pow(2, Math.min(24, n || 0) / 12); tone('square', f, f, 0.05, 0.14); tone('triangle', f * 2, f * 2, 0.14, 0.12, 0.04); break; }
+    case 'spurt': noise(0.35, 0.45, 2600, 500, 'bandpass'); tone('sine', 220, 520, 0.22, 0.18); for (let i = 0; i < Math.min(6, n || 3); i++) tone('triangle', 1400 + i * 180, 1600 + i * 180, 0.05, 0.05, 0.04 * i); break;
+    case 'land': tone('triangle', 1900, 1700, 0.04, 0.05); break;
     case 'move': tone('square', 520, 520, 0.03, 0.08); break;
     case 'decide': tone('square', 660, 660, 0.05, 0.12); tone('square', 990, 990, 0.07, 0.1, 0.05); break;
     case 'back': tone('square', 440, 300, 0.07, 0.1); break;
@@ -1089,7 +1275,7 @@ function upgUpdate(dt, rdt) {
   upgUpdateVulcan(dt, rdt);
   upgUpdateLegs(dt, rdt);
   upgSyncPlayerHead();
-  upgUpdateXpOrbs(rdt);
+  upgUpdateXpOrbs(dt, rdt);
   upgUpdateSparks(rdt);
   if (typeof benchUpdate === 'function') benchUpdate(rdt);
   upgUpdateHud(rdt);
@@ -1102,7 +1288,8 @@ window.BKUpg = {
   reset() {
     UPG.save = upgDefaultSave(); upgSave();
     UPG.beam.cd = 0; UPG.dopa.hits = 0; UPG.dopa.stage = 0; UPG.neural.t = 0;
-    if (typeof STG !== 'undefined' && STG.L && STG.L.xpOrbs) for (const o of STG.L.xpOrbs) { o.got = false; o.g.visible = true; }
+    if (typeof STG !== 'undefined' && STG.L && STG.L.xpOrbs) for (const o of STG.L.xpOrbs) { o.got = false; o.state = 'rest'; o.g.visible = true; o.g.position.copy(o.home); o.g.scale.setScalar(1); }
+    upgClearDrops();
     return UPG.save;
   },
   // 所持と装着をまとめて（テスト・確認用）。チップは頭の上の空いている所に刺す

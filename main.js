@@ -2854,6 +2854,9 @@ function killEnemy(en) {
   // これで倒した敵の体を奪える。
   const burstAt = new THREE.Vector3();
   (en.headless ? en.torso : en.head).getWorldPosition(burstAt);
+  // 首の断面（頭の中心の少し下。もう頭が無ければ胴の上）。経験値の塊はここから吹き出す
+  const neck = burstAt.clone();
+  neck.y += en.headless ? 0.35 : -0.16;
   if (!en.headless) {
     spawnHeadBurst(burstAt);
     en.headless = true;
@@ -2862,7 +2865,7 @@ function killEnemy(en) {
   en.group.visible = false;
   createCorpse(en.group.position.x, en.group.position.z, en.group.rotation.y,
     { enemyStyle: true, arms: armsFromEnemy(en), fuse: CONFIG.corpseFuse });
-  upgOnEnemyKilled(en);      // XP（1体につき1回。upgrades.js）
+  upgOnEnemyKilled(en, neck);   // XP：首の断面から経験値の塊が吹き出す（1体につき1回。upgrades.js）
 
   addHitstop(0.18);
   addShake(0.5);
@@ -7436,7 +7439,7 @@ function burstCorpseSpectacle(c) {
 function bossDefeated(en) {
   // R1・R2 は HP0 でそのまま逃げる（首が伸びて頭が抜け、体は死体として残る）。
   // とどめの入力（首切り／蹴り）が要るのは最終ラウンドの R3 だけ
-  if (BOSS.round >= 3) { enterBossDown(en); upgOnEnemyKilled(en); }   // 最終ラウンドで倒したときだけ XP
+  if (BOSS.round >= 3) enterBossDown(en);   // 最終ラウンド：とどめで頭が抜けたときに XP（updateBossKicked）
   else startBossAutoFlee(en);
 }
 
@@ -8320,12 +8323,14 @@ function updateBossKicked(en, wdt) {
     const at = new THREE.Vector3();
     en.parts.HEAD.getWorldPosition(at);
     spawnFleshBurst(at, 6, 3.5);
+    upgOnEnemyKilled(en, at.clone().setY(at.y - 0.2));   // 頭が抜けた首から経験値の塊（upgrades.js）
     bossLaunchHead(en, at);
   }
   if (en.t >= CONFIG.bossKickedTime) {
     if (!en.headPopped) {
       const at = new THREE.Vector3();
       en.parts.HEAD.getWorldPosition(at);
+      upgOnEnemyKilled(en, at.clone().setY(at.y - 0.2));
       bossLaunchHead(en, at);
     }
     bossLeaveBody(en);
