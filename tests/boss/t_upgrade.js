@@ -254,10 +254,11 @@ const { setup } = require('./bt');
   await toHead();
   await ev(() => { UPG.rng = () => 0.999; const en = enemies.find((e) => !e.boss && e.state !== E.DEAD && e.group.visible); en.cooldown = 99; en.group.position.set(headPos.x, 0, headPos.z - 1.6); window.__en = en; applyDamage(en, 999); UPG.rng = Math.random; });
   await o.waitFor(() => UPG.save.xp >= 500 || (UPG.drops.length === 0 && UPG.dropQueue.length === 0), 6000);
-  for (let k = 0; k < 6 && await ev(() => UPG.drops.length); k++) {
+  for (let k = 0; k < 15 && await ev(() => UPG.drops.length + UPG.dropQueue.length); k++) {
     await ev(() => { const d = UPG.drops[0]; if (d) playerPos.set(d.g.position.x, 0, d.g.position.z + 0.8); });
     await wait(600);
   }
+  await o.waitFor(() => UPG.drops.length === 0, 4000);
   o.expect('頭モードでも拾える（+50 XP）', (await save()).xp, 100);
   // 場所を移ると、拾われていない塊は片付く
   await key('KeyG', 400);
@@ -489,7 +490,8 @@ const { setup } = require('./bt');
   await btn('mouseup', 0); await frames(2);
   o.expect('その場で離すと外れて落ちる（棚へ運ばなくてよい）', [await chipIds(), await ev(() => upgEquipped('adrenaline')), await ev(() => BENCH.open.mod.anims.some((a) => a.kind === 'fall'))], [[], false, true]);
   const y0 = await ev(() => benchToScreen(BENCH.open.mod.anims.find((a) => a.kind === 'fall').ghost.position)[1]);
-  await frames(8);
+  // 最初は少し跳ね上がるので、下へ動くまで待つ（消えたら画面外まで落ちたということ）
+  await o.waitFor((y0) => { const a = BENCH.open.mod.anims.find((q) => q.kind === 'fall'); return !a || benchToScreen(a.ghost.position)[1] > y0 + 20; }, 3000, y0);
   const y1 = await ev(() => { const a = BENCH.open.mod.anims.find((q) => q.kind === 'fall'); return a ? benchToScreen(a.ghost.position)[1] : 99999; });
   o.expectTrue('下へ落ちていく', y1 > y0, [y0, y1]);
   await settle();
