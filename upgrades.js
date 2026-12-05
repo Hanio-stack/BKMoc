@@ -23,12 +23,15 @@
    ========================================================= */
 
 const UPG_CFG = {
-  // 敵を倒したときの XP（種類ごと）
-  xp: { normal: 250, strong: 600, boss: 3000 },
   xpAnimTime: 0.65,        // 購入で XP の表示が減っていく時間(s)
-  chipLimit: 2,            // チップの装着上限（最初）。物語で増やすときはセーブの chipLimitBonus を足す
+  chipLimit: 2,            // チップの装着上限（最初）。耐性剤を拾うとセーブの chipLimitBonus が増える
+  tolerance: { step: 1, maxBonus: 8, radius: 0.75 },   // 耐性剤：1個で増える上限・増える上限の最大（暫定）・触れたと見なす距離(m)
+  deathXpLoss: 0.20,       // 死んだときに失う XP の割合（暫定。購入品は失わない）
+  shopUnlockAll: true,     // モック：入荷条件（UPG_ITEMS[].unlock）を無視して全商品を並べる
+  xpHud: { countTime: 0.6, hold: 1.4, fade: 0.4 },     // 右上の所持 XP：カウントアップ・表示しておく時間・消える時間(s)
   xpOrb: {
-    value: 100,            // 置いてある塊1個の XP（データで xp を書けばそちら）
+    value: 10,             // 置いてある塊1個の XP（データで xp: 10 / 50 / 100 を書く）
+    tiers: { 10: { scale: 0.75, color: 0x7ae0ff, emissive: 0x1a6a88 }, 50: { scale: 1.0, color: 0x9a8cff, emissive: 0x3a2a90 }, 100: { scale: 1.3, color: 0xffd060, emissive: 0x8a5a10 } },
     radius: 0.55,          // 触れたと見なす距離(m)（吸い寄せが届く前に触れた場合も取れる）
     headReach: 0.95,       // 頭モードの上下の届く範囲(m)
     streakTime: 1.1,       // 続けて取ったときに音が上がっていく間隔(s)
@@ -39,9 +42,10 @@ const UPG_CFG = {
     attractMax: 16,        // 吸い寄せの最高速度(m/s)
     collectDist: 0.28,     // プレイヤーに届いたと見なす距離(m)
   },
-  // 敵を倒したときに首の断面から吹き出す塊（XP の合計は UPG_CFG.xp のまま。1個あたり = 合計 / 個数）
+  // 敵を倒したときに首の断面から吹き出す塊。1粒 perOrb XP を count[種類] = [最小, 最大] 粒（その範囲でランダム）
   xpDrop: {
-    count: { normal: 5, strong: 10, boss: 30 },   // ドロップ数（強い敵ほど多い）
+    perOrb: 10,            // 1粒の XP
+    count: { normal: [3, 5], strong: [6, 8], boss: [25, 30] },   // 粒数。強敵・ボスは未確定（暫定）
     spurt: 0.32,           // 全部を吹き出し終えるまでの時間(s)（噴水のように順に出る）
     upSpeed: 4.6,          // 上向きの初速(m/s)
     upJitter: 1.4,         // 上向きの初速のばらつき(±m/s)
@@ -67,13 +71,16 @@ const UPG_CFG = {
     maxTime: 2.6,         // 1回に照射できる時間(s)
     dps: 90,              // 敵 HP へのダメージ(/s)
     range: 22,            // 射程(m)
-    cooldown: 30,         // 照射が終わってから次まで(s)
+    cooldown: 60,         // 照射が終わってから次まで(s)
   },
   vulcan: {
     interval: 0.075,      // 発射間隔(s)。左右交互
     range: 20,            // 射程(m)
     stun: 5,              // 1発で敵のスタン値に入る量（HP は減らない）
     spread: 0.014,        // ばらつき(rad)
+    heatMax: 2.5,         // 続けて撃てる時間(s)。超えるとオーバーヒートしてクールタイム
+    heatCool: 1.2,        // 撃っていないときに熱が下がる速さ(/s。1 = 1秒分)
+    overheat: 4.0,        // オーバーヒートのクールタイム(s)
   },
   ironLegs: {
     damage: 9,            // 1回の蹴りのダメージ（人間のパンチより弱い）
@@ -85,12 +92,13 @@ const UPG_CFG = {
   },
   chips: {
     dopamine: { hitsPerStage: 10, attackPerStage: 0.10, movePerStage: 0.10, maxStages: 3, beamHitInterval: 0.25 },
-    adrenaline: { hpRatio: 0.30, attack: 1.30, attackSpeed: 1.20 },
-    neural: { time: 10, attackSpeed: 1.30, move: 1.30 },
+    // 肉体の残り HP の割合がこれ以下で攻撃力の倍率（低い方から見る）
+    adrenaline: { tiers: [{ hp: 0.10, attack: 1.30 }, { hp: 0.30, attack: 1.20 }, { hp: 0.50, attack: 1.10 }] },
+    neural: { time: 5, move: 1.30 },
     coagulant: { bleed: 0.70 },
-    limiter: { move: 1.50, damageTaken: 2.0 },
+    limiter: { move: 1.50, damageTaken: 2.0 },      // 削除中（UPG_RETIRED_ITEMS）
   },
-  ironLegsBleed: 0.50,
+  ironLegsBleed: 0.50,                              // 削除中（UPG_RETIRED_ITEMS）
 };
 
 /* ---------- 機能スロット（同じスロットは1つだけ。違うスロットは同時に付く） ---------- */
@@ -115,79 +123,79 @@ const UPG_SLOTS = {
    pierce                        刺さる形（付け外しで血が出る量が多い）
 */
 const UPG_ITEMS = [
-  { id: 'dopamine', name: 'ドーパミンブースト', category: 'chip', price: 500, slot: 'chip', attach: 'free',
+  { id: 'dopamine', name: 'ドーパミンブースト', category: 'chip', price: 300, slot: 'chip', attach: 'free', unlock: null,
     icon: { shape: 'tube', color: '#ffb040' }, model: 'tube',
     desc: '敵に攻撃を当て続けるほど体が昂ぶる。',
-    effectText: '10ヒットごとに攻撃力+10%・移動速度+10%（最大3段階 +30%）',
-    demerit: '敵から攻撃を受けるとヒット数と段階がリセット',
+    effectText: '攻撃を成功させ続けると、攻撃力と移動速度が上昇する（10ヒット +10%・20ヒット +20%・30ヒット +30%）。敵からダメージを受けるとリセット',
     effects: [{ stat: 'attack', perStage: 'dopamine:attack', when: 'dopamine' }, { stat: 'move', perStage: 'dopamine:move', when: 'dopamine' }],
     attachAnim: { time: 0.28 }, removeAnim: { threshold: 1 } },
-  { id: 'adrenaline', name: 'アドレナリンブースト', category: 'chip', price: 500, slot: 'chip', attach: 'free',
+  { id: 'adrenaline', name: 'アドレナリンブースト', category: 'chip', price: 300, slot: 'chip', attach: 'free', unlock: null,
     icon: { shape: 'dial', color: '#e04a3a' }, model: 'dial',
     desc: '体が死にかけるほど力が湧く。',
-    effectText: '人間モードで体力30%以下のとき 攻撃力+30%・攻撃速度+20%',
-    demerit: 'なし（体力が低いときだけ発動）',
-    effects: [{ stat: 'attack', mul: 1.30, when: 'lowHp' }, { stat: 'attackSpeed', mul: 1.20, when: 'lowHp' }],
+    effectText: '体の損傷に伴い攻撃力が上昇する（肉体の残りHP 50%以下 +10%・30%以下 +20%・10%以下 +30%）',
+    effects: [{ stat: 'attack', tiers: 'adrenaline', when: 'humanBody' }],
     attachAnim: { time: 0.28 }, removeAnim: { threshold: 1 } },
-  { id: 'neural', name: '神経伝達促進チップ', category: 'chip', price: 500, slot: 'chip', attach: 'free', pierce: true,
+  { id: 'neural', name: '神経伝達チップ', category: 'chip', price: 400, slot: 'chip', attach: 'free', pierce: true, unlock: null,
     icon: { shape: 'terminal', color: '#5ab0ff' }, model: 'terminal',
     desc: '新しい体へ神経をつなぐ瞬間に反応を加速させる端子。',
-    effectText: '体の接続に成功すると10秒間 攻撃速度+30%・移動速度+30%（再接続で時間が戻る）',
-    demerit: 'なし（重ねがけはしない）',
-    effects: [{ stat: 'attackSpeed', mul: 1.30, when: 'neural' }, { stat: 'move', mul: 1.30, when: 'neural' }],
+    effectText: '体を乗り換えた後、5秒間 移動速度が30%上昇する',
+    effects: [{ stat: 'move', mul: 1.30, when: 'neural' }],
     attachAnim: { time: 0.32 }, removeAnim: { threshold: 1.15 } },
-  { id: 'coagulant', name: '凝固促進チップ', category: 'chip', price: 500, slot: 'chip', attach: 'free',
+  { id: 'coagulant', name: '血液凝固チップ', category: 'chip', price: 500, slot: 'chip', attach: 'free', unlock: null,
     icon: { shape: 'lamp', color: '#5ad87a' }, model: 'lamp',
     desc: '頭部の切断面の血を固まりやすくする。',
-    effectText: '出血ダメージ -30%（常時）',
-    demerit: 'なし',
+    effectText: '頭モードの出血量が30%低下する（装備中は常時有効）',
     effects: [{ stat: 'bleed', mul: 0.70, when: 'always' }],
     attachAnim: { time: 0.28 }, removeAnim: { threshold: 1 } },
-  { id: 'limiter', name: 'リミッター解除チップ', category: 'chip', price: 500, slot: 'chip', attach: 'free',
-    icon: { shape: 'toggle', color: '#ff5ad0' }, model: 'toggle',
-    desc: '運動の安全装置を外すスイッチ。',
-    effectText: '移動速度 +50%（人間・頭モード）',
-    demerit: '敵から受けるダメージ 2倍（出血には掛からない）',
-    effects: [{ stat: 'move', mul: 1.50, when: 'always' }, { stat: 'damageTaken', mul: 2.0, when: 'always' }],
-    attachAnim: { time: 0.28 }, removeAnim: { threshold: 1 } },
 
-  { id: 'vulcan', name: 'バルカン砲', category: 'part', price: 500, slot: 'headAction', attach: 'fixed', action: 'vulcan',
+  { id: 'vulcan', name: 'バルカン砲', category: 'part', price: 800, slot: 'headAction', attach: 'fixed', action: 'vulcan', unlock: null,
     icon: { shape: 'vulcan', color: '#c8ccd0' }, model: 'vulcan',
     anchor: { pos: [0, 0.06, -0.02], rot: [0, 0, 0] }, approach: [0, 0.22, 0],
     sockets: [[-0.245, 0, 0], [0.245, 0, 0]],
     keepout: [[-0.255, 0.06, -0.04, 0.14], [0.255, 0.06, -0.04, 0.14]],
     desc: 'こめかみの左右に付く小型の連射砲。',
-    effectText: 'E長押しで左右から連射。当たると敵のスタン値がたまる（HPは減らない）',
-    demerit: 'メガビームと同じスロット（どちらか1つ）',
+    effectText: 'Eキーで連射。当たると敵のスタン値が増えてスタンしやすくなる。撃ち続けるとクールタイムが発生する',
     effects: [], attachAnim: { time: 0.32 }, removeAnim: { threshold: 1.3 } },
-  { id: 'megabeam', name: 'メガビーム', category: 'part', price: 800, slot: 'headAction', attach: 'fixed', action: 'beam',
+  { id: 'megabeam', name: 'メガビーム', category: 'part', price: 1200, slot: 'headAction', attach: 'fixed', action: 'beam', unlock: null,
     icon: { shape: 'beam', color: '#ff4a2a' }, model: 'beam',
     anchor: { pos: [0, 0.04, -0.2], rot: [0, 0, 0] }, approach: [0, 0, -0.2],
     sockets: [[-0.08, 0, -0.03], [0.08, 0, -0.03]],
     keepout: [[-0.08, 0.04, -0.22, 0.075], [0.08, 0.04, -0.22, 0.075]],
     desc: '両目に付ける照射レンズ。',
-    effectText: 'E長押しで両目からビーム（敵HPにダメージ）。照射後クールタイム30秒',
-    demerit: 'バルカン砲と同じスロット（どちらか1つ）',
+    effectText: 'Eキーで目からビームを放ち、敵にダメージを与える。使用後のクールタイム60秒。バルカン砲とは同時に装備できない',
     effects: [], attachAnim: { time: 0.32 }, removeAnim: { threshold: 1.3 } },
-  { id: 'jetpack', name: 'ジェットパック', category: 'part', price: 600, slot: 'jump', attach: 'fixed', action: 'jetpack',
+  { id: 'jetpack', name: 'ジェットパック', category: 'part', price: 1600, slot: 'jump', attach: 'fixed', action: 'jetpack', unlock: null,
     icon: { shape: 'jetpack', color: '#9aa0a8' }, model: 'jetpack',
     anchor: { pos: [0, -0.04, 0.22], rot: [0, 0, 0] }, approach: [0, 0, 0.24],
     sockets: [[-0.1, 0, 0.02], [0.1, 0, 0.02]],
     keepout: [[0, -0.05, 0.25, 0.17]],
     desc: '後頭部に背負う小型の推進器。',
-    effectText: '頭モードでジャンプ後、Space長押しで飛行。燃料は地上で回復',
-    demerit: 'なし',
+    effectText: '頭モードでジャンプを長押しすると、短時間飛翔できる',
     effects: [], attachAnim: { time: 0.34 }, removeAnim: { threshold: 1.3 } },
+];
+// 削除中のアイテム（いまのプレイでは購入・所持・装着・効果のすべてで使わない）。
+// 再採用するときは UPG_ITEMS へ戻す（モデル UPG_MODELS.toggle / legs、鉄の足の処理 upgHeadAttack はそのまま残してある）
+const UPG_RETIRED_ITEMS = [
+  { id: 'limiter', name: 'リミッター解除チップ', category: 'chip', price: 500, slot: 'chip', attach: 'free',
+    icon: { shape: 'toggle', color: '#ff5ad0' }, model: 'toggle',
+    effectText: '移動速度 +50%。敵から受けるダメージ 2倍',
+    effects: [{ stat: 'move', mul: 1.50, when: 'always' }, { stat: 'damageTaken', mul: 2.0, when: 'always' }],
+    attachAnim: { time: 0.28 }, removeAnim: { threshold: 1 } },
   { id: 'ironlegs', name: '鉄の足', category: 'part', price: 600, slot: 'headAttack', attach: 'fixed', action: 'ironLegs',
     icon: { shape: 'legs', color: '#8a8f96' }, model: 'legs',
     anchor: { pos: [0, -0.2, 0], rot: [0, 0, 0] }, approach: [0, -0.22, 0],
-    sockets: [[0, 0, 0]],
-    keepout: [[0, -0.24, 0, 0.15]],
-    desc: '頭の下に付ける機械の脚。切断面を塞ぐ。',
+    sockets: [[0, 0, 0]], keepout: [[0, -0.24, 0, 0.15]],
     effectText: '頭モードで左クリック：前を蹴る弱い近接攻撃。出血ダメージ -50%',
-    demerit: '蹴りは人間の攻撃より弱い',
     effects: [{ stat: 'bleed', mul: 0.50, when: 'always' }], attachAnim: { time: 0.34 }, removeAnim: { threshold: 1.3 } },
 ];
+// 入荷条件（unlock）：null は最初から。{ flag: '名前' } はセーブの flags にその名前があれば（BKUpg.unlock(名前) で立つ）。
+// UPG_CFG.shopUnlockAll が true（モック）のあいだは全商品を並べる
+function upgUnlockMet(u) {
+  if (!u) return true;
+  if (u.flag) return !!(UPG.save.flags && UPG.save.flags[u.flag]);
+  return false;
+}
+function upgInShop(it) { return UPG_CFG.shopUnlockAll || upgUnlockMet(it.unlock); }
 const UPG_ITEM = {};
 for (const it of UPG_ITEMS) UPG_ITEM[it.id] = it;
 
@@ -196,7 +204,7 @@ const UPG_SAVE_KEY = 'bk.player';
 const UPG_SAVE_VERSION = 2;
 function upgDefaultSave() {
   return { version: UPG_SAVE_VERSION, xp: 0, totalXp: 0, owned: {}, parts: { headAction: null, jump: null, headAttack: null },
-    chips: [], chipLimitBonus: 0, collected: {} };
+    chips: [], chipLimitBonus: 0, collected: {}, flags: {} };
 }
 const _num = (v) => (typeof v === 'number' && isFinite(v) && v >= 0) ? Math.floor(v) : 0;
 const _vec = (a, n) => Array.isArray(a) && a.length === n && a.every((v) => typeof v === 'number' && isFinite(v));
@@ -223,7 +231,8 @@ function upgSanitize(d) {
       if (it && it.category === 'part' && it.slot === slot && s.owned[id]) s.parts[slot] = id;
     }
   }
-  s.chipLimitBonus = Math.min(8, _num(d.chipLimitBonus));
+  s.chipLimitBonus = Math.min(UPG_CFG.tolerance.maxBonus, _num(d.chipLimitBonus));
+  if (d.flags && typeof d.flags === 'object') for (const k of Object.keys(d.flags)) if (d.flags[k] === true) s.flags[k] = true;
   if (Array.isArray(d.chips)) {
     const lim = UPG_CFG.chipLimit + s.chipLimitBonus;
     for (const c of d.chips) {
@@ -263,6 +272,7 @@ function upgSave() {
 const UPG = {
   save: upgLoad(),
   rev: 0,                    // セーブが変わるたびに増える（頭の見た目の作り直しに使う）
+  rng: Math.random,          // 粒数の抽選（テストで差し替えられる）
   eHeld: false,
   beam: { on: false, t: 0, cd: 0, target: null, fx: null, hitT: 0 },
   vulcan: { on: false, t: 0, side: 0, shots: 0, fx: null },
@@ -270,6 +280,8 @@ const UPG = {
   legs: { cd: 0, swing: 0, hits: 0 },
   dopa: { hits: 0, stage: 0 },
   neural: { t: 0, count: 0 },
+  wasDead: false,
+  lastDeathLoss: 0,
   benchProp: null,           // セーフルームの機械（bench.js が作る）
   toastT: 0,
   orbStreak: { n: 0, t: 0, sum: 0 },
@@ -370,7 +382,7 @@ function upgChipPlaceOk(id, p, ignoreId) {
 function upgHumanBody() { return state === S.HUMAN || state === S.RISE_IN || state === S.RISING || state === S.RISE_OUT; }
 const UPG_WHEN = {
   always: () => true,
-  lowHp: () => upgHumanBody() && player.hp > 0 && player.hp <= (CONFIG.playerMaxHp || 100) * UPG_CFG.chips.adrenaline.hpRatio,
+  humanBody: () => upgHumanBody() && player.hp > 0,
   neural: () => UPG.neural.t > 0,
   dopamine: () => UPG.dopa.stage > 0,
 };
@@ -388,12 +400,19 @@ function upgActiveItems() {
 function upgEffectMul(it, ef) {
   if (ef.perStage) return 1 + UPG_PER_STAGE[ef.perStage]();
   const c = UPG_CFG.chips[it.id];
-  if (it.id === 'adrenaline') return ef.stat === 'attack' ? c.attack : c.attackSpeed;
-  if (it.id === 'neural') return ef.stat === 'move' ? c.move : c.attackSpeed;
+  if (ef.tiers === 'adrenaline') return upgAdrenalineMul();
+  if (it.id === 'neural') return c.move;
   if (it.id === 'coagulant') return c.bleed;
   if (it.id === 'limiter') return ef.stat === 'move' ? c.move : c.damageTaken;
   if (it.id === 'ironlegs') return UPG_CFG.ironLegsBleed;
   return ef.mul;
+}
+// アドレナリン：肉体の残り HP の割合に応じた攻撃力の倍率（段階）
+function upgAdrenalineMul() {
+  if (!UPG_WHEN.humanBody()) return 1;
+  const r = player.hp / (CONFIG.playerMaxHp || 100);
+  for (const t of UPG_CFG.chips.adrenaline.tiers) if (r <= t.hp + 1e-9) return t.attack;
+  return 1;
 }
 function upgStat(stat) {
   let m = 1;
@@ -446,7 +465,7 @@ function upgOnBodyConnected() {
   UPG.neural.t = UPG_CFG.chips.neural.time;   // 重ねがけせず、時間だけ戻す
   UPG.neural.count++;
   upgSfx('neural');
-  upgToast('神経伝達促進', '攻撃速度・移動速度 +30%（' + UPG_CFG.chips.neural.time + '秒）');
+  upgToast('神経伝達チップ', '移動速度 +' + Math.round((UPG_CFG.chips.neural.move - 1) * 100) + '%（' + UPG_CFG.chips.neural.time + '秒）');
 }
 // チップを外したら、そのチップの途中経過も消す（付け直して前の段階が残らないように）
 function upgOnItemRemoved(id) {
@@ -470,11 +489,11 @@ function upgAddXp(n) {
 function upgOnEnemyKilled(en, neck) {
   if (!en || en.xpPaid) return;
   en.xpPaid = true;
-  const type = upgEnemyType(en);
-  const total = UPG_CFG.xp[type] || 0;
-  if (total <= 0) return;
+  const c = UPG_CFG.xpDrop, range = c.count[upgEnemyType(en)] || c.count.normal;
+  const n = range[0] + Math.floor(UPG.rng() * (range[1] - range[0] + 1));   // 3〜5粒など（その範囲でランダム）
+  if (n <= 0 || c.perOrb <= 0) return;
   const at = neck ? neck.clone() : upgEnemyNeck(en);
-  upgSpawnDrops(at, total, UPG_CFG.xpDrop.count[type] || 1);
+  upgSpawnDrops(at, n * c.perOrb, n);
 }
 // 首の断面の位置（頭の中心から少し下）
 function upgEnemyNeck(en) {
@@ -494,18 +513,26 @@ function upgEnemyNeck(en) {
    ========================================================= */
 let _orbGeo = null, _orbMat = null, _orbHaloMat = null, _orbHaloGeo = null;
 function upgOrbCollected(stageId, id) { const c = UPG.save.collected[stageId]; return !!(c && c.includes(id)); }
-function upgMakeOrbMesh() {
+// 塊の見た目（形は共通。10 / 50 / 100XP で大きさと色が変わる）
+const _orbTierMats = {};
+function upgOrbTier(xp) { const t = UPG_CFG.xpOrb.tiers; return xp >= 100 ? 100 : xp >= 50 ? 50 : 10; }
+function upgMakeOrbMesh(xp) {
   if (!_orbGeo) {
     _orbGeo = new THREE.OctahedronGeometry(0.11, 0);
-    _orbMat = new THREE.MeshLambertMaterial({ color: 0x7ae0ff, emissive: 0x1a6a88 });
     _orbHaloGeo = new THREE.SphereGeometry(0.2, 10, 8);
-    _orbHaloMat = new THREE.MeshBasicMaterial({ color: 0x8ae8ff, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending });
   }
+  const tier = upgOrbTier(xp || 10), T = UPG_CFG.xpOrb.tiers[tier];
+  if (!_orbTierMats[tier]) _orbTierMats[tier] = {
+    core: new THREE.MeshLambertMaterial({ color: T.color, emissive: T.emissive }),
+    halo: new THREE.MeshBasicMaterial({ color: T.color, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }) };
+  _orbMat = _orbTierMats[tier].core; _orbHaloMat = _orbTierMats[tier].halo;
   const g = new THREE.Group();
+  const inner = new THREE.Group();
+  inner.scale.setScalar(T.scale);
   const core = new THREE.Mesh(_orbGeo, _orbMat);
   const halo = new THREE.Mesh(_orbHaloGeo, _orbHaloMat);
-  g.add(core); g.add(halo);
-  return { g, core, halo };
+  inner.add(core); inner.add(halo); g.add(inner);
+  return { g, core, halo, tier };
 }
 function upgBuildXpOrbs(L) {
   L.xpOrbs = [];
@@ -514,13 +541,72 @@ function upgBuildXpOrbs(L) {
   for (const d of list) {
     if (!d || !d.id || seen.has(d.id)) { console.warn('[BK] 経験値の塊の id が無い／重複', L.def.id, d); continue; }
     seen.add(d.id);
-    const { g, core, halo } = upgMakeOrbMesh();
+    const xp = _num(d.xp) || UPG_CFG.xpOrb.value;
+    const { g, core, halo } = upgMakeOrbMesh(xp);
     const y = typeof d.y === 'number' ? d.y : 0.85;
     g.position.set(L.X(d.x), y, L.Z(d.z));
     L.group.add(g);
     const got = upgOrbCollected(L.def.id, d.id);
-    L.xpOrbs.push({ kind: 'placed', home: g.position.clone(), id: d.id, stage: L.def.id, xp: _num(d.xp) || UPG_CFG.xpOrb.value, g, core, halo, y, phase: (seen.size * 0.37) % (Math.PI * 2),
+    L.xpOrbs.push({ kind: 'placed', home: g.position.clone(), id: d.id, stage: L.def.id, xp, g, core, halo, y, phase: (seen.size * 0.37) % (Math.PI * 2),
       state: got ? 'got' : 'rest', got });
+  }
+}
+
+/* --- 耐性剤（探索報酬。ステージデータ tolerance: [{ id, x, z, y? }]。触れると取れて、チップの装着上限が永続的に増える） --- */
+function upgMakeToleranceMesh() {
+  const g = new THREE.Group();
+  const spin = new THREE.Group(); g.add(spin);
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.2, 14), new THREE.MeshLambertMaterial({ color: 0xd8f0f0, transparent: true, opacity: 0.35, depthWrite: false }));
+  spin.add(glass);
+  const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.14, 12), new THREE.MeshLambertMaterial({ color: 0xff8a20, emissive: 0xa04000 }));
+  liquid.position.y = -0.02; spin.add(liquid);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 14), upgMat(0x4a5258)); cap.position.y = 0.12; spin.add(cap);
+  const needle = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.002, 0.08, 6), upgMat(0xd0d4d8)); needle.position.y = -0.14; spin.add(needle);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.057, 0.057, 0.03, 14), new THREE.MeshBasicMaterial({ color: 0xf0f0e0 })); band.position.y = 0.03; spin.add(band);
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending }));
+  g.add(halo);
+  return { g, spin, halo };
+}
+function upgBuildTolerance(L) {
+  L.tolerance = [];
+  const seen = new Set();
+  for (const d of L.def.tolerance || []) {
+    if (!d || !d.id || seen.has(d.id)) { console.warn('[BK] 耐性剤の id が無い／重複', L.def.id, d); continue; }
+    seen.add(d.id);
+    const m = upgMakeToleranceMesh();
+    const y = typeof d.y === 'number' ? d.y : 1.0;
+    m.g.position.set(L.X(d.x), y, L.Z(d.z));
+    L.group.add(m.g);
+    const got = upgOrbCollected(L.def.id, 'tol:' + d.id);
+    m.g.visible = !got;
+    L.tolerance.push(Object.assign(m, { id: d.id, y, got, phase: seen.size }));
+  }
+}
+function upgCollectTolerance(L, o) {
+  if (o.got || upgOrbCollected(L.def.id, 'tol:' + o.id)) { o.got = true; o.g.visible = false; return false; }
+  o.got = true; o.g.visible = false;
+  (UPG.save.collected[L.def.id] = UPG.save.collected[L.def.id] || []).push('tol:' + o.id);
+  const c = UPG_CFG.tolerance;
+  UPG.save.chipLimitBonus = Math.min(c.maxBonus, (UPG.save.chipLimitBonus || 0) + c.step);
+  upgSave();
+  upgSfx('tolerance');
+  upgSparkle(o.g.position, 18);
+  doFlash(0.25, '#ffb060');
+  upgToast('耐性剤を入手', 'チップの装着上限 ' + upgChipLimit() + ' 個');
+  return true;
+}
+function upgUpdateTolerance(rdt, take) {
+  if (typeof STG === 'undefined' || !STG.L || !STG.L.tolerance) return;
+  const L = STG.L, r = UPG_CFG.tolerance.radius;
+  upgPlayerSink(_sink);
+  for (const o of L.tolerance) {
+    if (o.got) continue;
+    o.spin.rotation.y += rdt * 1.8;
+    o.g.position.y = o.y + Math.sin(UPG.t * 2.2 + o.phase) * 0.06;
+    o.halo.material.opacity = 0.14 + Math.sin(UPG.t * 4 + o.phase) * 0.06;
+    if (!take) continue;
+    const p = o.g.position;
+    if (Math.hypot(p.x - _sink.x, p.z - _sink.z) < r && Math.abs(p.y - _sink.y) < 1.3) upgCollectTolerance(L, o);
   }
 }
 
@@ -562,7 +648,7 @@ function upgSpawnDrops(at, total, count) {
 }
 function upgEmitDrop(q) {
   const c = UPG_CFG.xpDrop;
-  const { g, core, halo } = upgMakeOrbMesh();
+  const { g, core, halo } = upgMakeOrbMesh(q.xp);
   g.position.copy(q.at);
   g.scale.setScalar(0.4);
   scene.add(g);
@@ -661,8 +747,7 @@ function upgGainXp(xp, at) {
   st.t = UPG_CFG.xpOrb.streakTime;
   upgSfx('orb', UPG_ORB_SCALE[Math.min(st.n, UPG_ORB_SCALE.length - 1)]);
   upgSparkle(at, 6);
-  upgToast('+' + st.sum.toLocaleString() + ' XP', UPG.save.xp.toLocaleString() + ' XP');
-  upgUi.toast.classList.remove('pop'); void upgUi.toast.offsetWidth; upgUi.toast.classList.add('pop');
+  upgXpHudShow(xp);
 }
 function upgCanTakeOrbs() {
   const head = state === S.HEAD && !headDead;
@@ -675,6 +760,7 @@ function upgCanTakeOrbs() {
 function upgUpdateXpOrbs(dt, rdt) {
   if (UPG.orbStreak.t > 0) UPG.orbStreak.t -= rdt;
   const take = upgCanTakeOrbs();
+  upgUpdateTolerance(rdt, take);
   // 置いてある塊
   if (typeof STG !== 'undefined' && STG.L && STG.L.xpOrbs) {
     const L = STG.L;
@@ -734,10 +820,45 @@ const upgUi = (() => {
   root.innerHTML = '<div id="upgToast" class="hidden"><b></b><span></span></div>' +
     '<div id="upgSkill" class="hidden"><i></i><b>E</b><span></span></div>' +
     '<div id="upgJet" class="hidden"><i></i></div>' +
-    '<div id="upgBuffs"></div>';
+    '<div id="upgBuffs"></div>' +
+    '<div id="upgXp" class="hidden"><span>XP</span><b>0</b><i></i></div>';
   document.body.appendChild(root);
-  return { toast: root.querySelector('#upgToast'), skill: root.querySelector('#upgSkill'), jet: root.querySelector('#upgJet'), buffs: root.querySelector('#upgBuffs') };
+  return { toast: root.querySelector('#upgToast'), skill: root.querySelector('#upgSkill'), jet: root.querySelector('#upgJet'), buffs: root.querySelector('#upgBuffs'),
+    xp: root.querySelector('#upgXp'), xpVal: root.querySelector('#upgXp b'), xpDelta: root.querySelector('#upgXp i') };
 })();
+/* ---------- 右上の所持 XP（取得したときにカウントアップして、しばらくしたら消える。Tab の目標表示中は出しっぱなし） ---------- */
+UPG.xpHud = { on: false, shown: 0, from: 0, t: 0, life: 0, delta: 0 };
+function upgXpHudShow(delta) {
+  const h = UPG.xpHud, c = UPG_CFG.xpHud;
+  if (!h.on) { h.shown = UPG.save.xp - delta; h.delta = 0; }
+  h.on = true;
+  h.from = h.shown;
+  h.t = 0;
+  h.delta += delta;
+  h.life = c.countTime + c.hold + c.fade;
+  upgUi.xpDelta.textContent = (h.delta >= 0 ? '+' : '−') + Math.abs(h.delta).toLocaleString();
+  upgUi.xpDelta.className = h.delta >= 0 ? 'up' : 'down';
+  upgUi.xp.classList.remove('pop'); void upgUi.xp.offsetWidth; upgUi.xp.classList.add('pop');
+}
+function upgUpdateXpHud(rdt) {
+  const h = UPG.xpHud, c = UPG_CFG.xpHud, el = upgUi.xp;
+  const bench = typeof BENCH !== 'undefined' && BENCH.open;
+  const tab = typeof objectiveOpen !== 'undefined' && objectiveOpen && typeof STG !== 'undefined';
+  if (h.on) {
+    h.t += rdt; h.life -= rdt;
+    const k = Math.min(1, h.t / c.countTime);
+    h.shown = Math.round(h.from + (UPG.save.xp - h.from) * (1 - Math.pow(1 - k, 2)));
+    if (h.life <= 0) { h.on = false; h.delta = 0; }
+  }
+  const show = !bench && (h.on || tab);
+  el.classList.toggle('hidden', !show);
+  if (!show) return;
+  const val = h.on ? h.shown : UPG.save.xp;
+  upgUi.xpVal.textContent = val.toLocaleString();
+  // 消えるとき（Tab で開いていなければ）は薄くしていく
+  el.style.opacity = !tab && h.on && h.life < c.fade ? Math.max(0, h.life / c.fade) : 1;
+  if (!h.on) upgUi.xpDelta.textContent = '';
+}
 function upgToast(a, b) {
   upgUi.toast.querySelector('b').textContent = a;
   upgUi.toast.querySelector('span').textContent = b || '';
@@ -746,6 +867,7 @@ function upgToast(a, b) {
 }
 let _buffHtml = '';
 function upgUpdateHud(rdt) {
+  upgUpdateXpHud(rdt);
   if (UPG.toastT > 0) { UPG.toastT -= rdt; if (UPG.toastT <= 0) upgUi.toast.classList.add('hidden'); }
   const inGame = typeof STG !== 'undefined' && !(typeof BENCH !== 'undefined' && BENCH.open);
   const act = upgPartIn('headAction');
@@ -757,10 +879,14 @@ function upgUpdateHud(rdt) {
     if (it.action === 'beam') {
       if (UPG.beam.on) { fill = 1 - UPG.beam.t / UPG_CFG.beam.maxTime; txt += ' 照射中'; }
       else if (UPG.beam.cd > 0) { fill = 1 - UPG.beam.cd / UPG_CFG.beam.cooldown; txt += ' ' + Math.ceil(UPG.beam.cd) + 's'; }
-    } else if (UPG.vulcan.on) txt += ' 連射中';
+    } else {
+      const v = UPG.vulcan, cv = UPG_CFG.vulcan;
+      if (v.over > 0) { fill = 1 - v.over / cv.overheat; txt += ' 冷却中 ' + Math.ceil(v.over) + 's'; }
+      else { fill = 1 - (v.heat || 0) / cv.heatMax; if (v.on) txt += ' 連射中'; }
+    }
     upgUi.skill.querySelector('span').textContent = txt;
     upgUi.skill.querySelector('i').style.width = (Math.max(0, Math.min(1, fill)) * 100) + '%';
-    upgUi.skill.classList.toggle('cool', it.action === 'beam' && UPG.beam.cd > 0);
+    upgUi.skill.classList.toggle('cool', (it.action === 'beam' && UPG.beam.cd > 0) || (it.action === 'vulcan' && UPG.vulcan.over > 0));
   }
   const showJet = upgHasAction('jetpack') && state === S.HEAD && inGame;
   upgUi.jet.classList.toggle('hidden', !showJet);
@@ -773,7 +899,7 @@ function upgUpdateHud(rdt) {
       const next = d.stage >= c.maxStages ? 'MAX' : (d.hits % c.hitsPerStage) + '/' + c.hitsPerStage;
       lines.push('<div class="bf dopa' + (d.stage ? ' on' : '') + '"><b>ドーパミン</b><span>' + d.hits + 'HIT ・ 段階' + d.stage + ' ・ ' + next + '</span></div>');
     }
-    if (upgEquipped('adrenaline')) lines.push('<div class="bf adre' + (UPG_WHEN.lowHp() ? ' on' : '') + '"><b>アドレナリン</b><span>' + (UPG_WHEN.lowHp() ? '発動中' : '待機') + '</span></div>');
+    if (upgEquipped('adrenaline')) { const am = upgAdrenalineMul(); lines.push('<div class="bf adre' + (am > 1 ? ' on' : '') + '"><b>アドレナリン</b><span>' + (am > 1 ? '攻撃力 +' + Math.round((am - 1) * 100) + '%' : '待機') + '</span></div>'); }
     if (upgEquipped('neural')) lines.push('<div class="bf neur' + (UPG.neural.t > 0 ? ' on' : '') + '"><b>神経伝達</b><span>' + (UPG.neural.t > 0 ? UPG.neural.t.toFixed(1) + 's' : '待機') + '</span></div>');
     if (upgEquipped('limiter')) lines.push('<div class="bf lim on"><b>リミッター解除</b><span>被ダメージ×' + UPG_CFG.chips.limiter.damageTaken + '</span></div>');
   }
@@ -806,6 +932,8 @@ function upgSfx(kind, n) {
     case 'orb': { const f = 880 * Math.pow(2, Math.min(24, n || 0) / 12); tone('square', f, f, 0.05, 0.14); tone('triangle', f * 2, f * 2, 0.14, 0.12, 0.04); break; }
     case 'spurt': noise(0.35, 0.45, 2600, 500, 'bandpass'); tone('sine', 220, 520, 0.22, 0.18); for (let i = 0; i < Math.min(6, n || 3); i++) tone('triangle', 1400 + i * 180, 1600 + i * 180, 0.05, 0.05, 0.04 * i); break;
     case 'land': tone('triangle', 1900, 1700, 0.04, 0.05); break;
+    case 'overheat': noise(0.4, 0.4, 3000, 300, 'lowpass'); tone('sawtooth', 600, 120, 0.4, 0.15); break;
+    case 'tolerance': tone('sine', 330, 660, 0.25, 0.25); tone('triangle', 990, 990, 0.12, 0.18, 0.18); tone('triangle', 1320, 1320, 0.25, 0.18, 0.28); break;
     case 'move': tone('square', 520, 520, 0.03, 0.08); break;
     case 'decide': tone('square', 660, 660, 0.05, 0.12); tone('square', 990, 990, 0.07, 0.1, 0.05); break;
     case 'back': tone('square', 440, 300, 0.07, 0.1); break;
@@ -1000,9 +1128,15 @@ function upgUpdateVulcan(dt, rdt) {
   const fx = upgVulcanFx();
   for (const t of fx.tracers) if (t.life > 0) { t.life -= rdt; if (t.life <= 0) t.m.visible = false; else t.m.material.opacity = t.life / 0.07; }
   for (const f of fx.flashes) if (f.life > 0) { f.life -= rdt; if (f.life <= 0) f.m.visible = false; }
-  const want = upgHasAction('vulcan') && UPG.eHeld && upgCanUseSkill();
+  const cv = UPG_CFG.vulcan;
+  v.heat = v.heat || 0; v.over = v.over || 0;
+  if (v.over > 0) { v.over = Math.max(0, v.over - dt); if (v.over <= 0) v.heat = 0; }
+  // オーバーヒート中は撃てない（離して押し直す必要はない。冷えたらまた撃てる）
+  const want = upgHasAction('vulcan') && UPG.eHeld && upgCanUseSkill() && v.over <= 0;
   v.on = want;
-  if (!want) { v.t = 0; return; }
+  if (!want) { v.t = 0; if (v.over <= 0) v.heat = Math.max(0, v.heat - dt * cv.heatCool); return; }
+  v.heat += dt;
+  if (v.heat >= cv.heatMax) { v.heat = cv.heatMax; v.over = cv.overheat; v.on = false; upgSfx('overheat'); return; }
   v.t -= dt;
   while (v.t <= 0) {
     v.t += UPG_CFG.vulcan.interval;
@@ -1267,9 +1401,26 @@ function upgSyncPlayerHead() {
 /* =========================================================
    毎フレーム
    ========================================================= */
+// 死亡したとき：所持 XP の UPG_CFG.deathXpLoss（暫定 20%）を失う。購入品・装着は失わない。1回の死亡につき1回だけ
+function upgPlayerIsDead() {
+  if (headDead) return true;
+  if (typeof STG !== 'undefined' && STG.crushed) return true;
+  return upgHumanBody() && player.hp <= 0;
+}
+function upgOnDeath() {
+  const loss = Math.floor(UPG.save.xp * UPG_CFG.deathXpLoss);
+  UPG.lastDeathLoss = loss;
+  if (loss <= 0) return;
+  UPG.save.xp -= loss;
+  upgSave();
+  upgXpHudShow(-loss);
+}
 function upgUpdate(dt, rdt) {
   UPG.t += rdt;
   UPG.frame++;
+  const dead = upgPlayerIsDead();
+  if (dead && !UPG.wasDead) upgOnDeath();
+  UPG.wasDead = dead;
   if (UPG.neural.t > 0) UPG.neural.t = Math.max(0, UPG.neural.t - dt);
   upgUpdateBeam(dt);
   upgUpdateVulcan(dt, rdt);
@@ -1289,6 +1440,7 @@ window.BKUpg = {
     UPG.save = upgDefaultSave(); upgSave();
     UPG.beam.cd = 0; UPG.dopa.hits = 0; UPG.dopa.stage = 0; UPG.neural.t = 0;
     if (typeof STG !== 'undefined' && STG.L && STG.L.xpOrbs) for (const o of STG.L.xpOrbs) { o.got = false; o.state = 'rest'; o.g.visible = true; o.g.position.copy(o.home); o.g.scale.setScalar(1); }
+    if (typeof STG !== 'undefined' && STG.L && STG.L.tolerance) for (const o of STG.L.tolerance) { o.got = false; o.g.visible = true; }
     upgClearDrops();
     return UPG.save;
   },
@@ -1304,6 +1456,8 @@ window.BKUpg = {
     p.multiplyScalar(0.235);
     return upgPlaceChip(id, p.toArray(), q.toArray());
   },
+  // 入荷条件のフラグを立てる（UPG_ITEMS[].unlock = { flag }）
+  unlock(flag) { UPG.save.flags[flag] = true; upgSave(); return true; },
   cfg: UPG_CFG,
   items: UPG_ITEMS,
 };

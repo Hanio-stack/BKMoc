@@ -25,7 +25,8 @@ const BENCH_CFG = {
   snapPx: 150,             // パーツの取り付け位置に吸い付く画面上の距離(px)（広め）
   swapPx: 34,              // 付いているチップに重ねたと見なす画面上の距離(px)
   rotSpeed: 2.2,           // A/D の回転(rad/s)
-  tiltSpeed: 1.6, tiltMax: 0.75,
+  tiltSpeed: 1.6, tiltMax: 1.25,   // W/S で頭を前後に回す（上限 rad）
+  showFlavor: true,        // 購入画面の詳細に、余白があれば説明文（フレーバーテキスト）も出す
   anim: { insert: 0.28, attach: 0.32, back: 0.22, toList: 0.3, pop: 0.12, fallMax: 1.6 },
   fallGravity: 3.2,        // 抜いた物をその場で離したときの落ち方(m/s^2)。画面の外まで落ちたら所持品に戻る
   flashTime: 1.1,          // 「購入完了」の表示(s)
@@ -302,7 +303,8 @@ const BENCH_SCREENS = {
   shop: { path: 'HOME ＞ アイテム購入', items: ['チップ購入', '改造パーツ購入'] },
   list: {}, confirm: {}, modify: { path: 'HOME ＞ アイテム付け替え' },
 };
-function benchListItems(cat) { return UPG_ITEMS.filter((it) => it.category === cat); }
+// 購入画面に並べる商品（入荷条件を満たしたもの。モックは UPG_CFG.shopUnlockAll で全商品）
+function benchListItems(cat) { return UPG_ITEMS.filter((it) => it.category === cat && upgInShop(it)); }
 function benchLocal(x, y, z) { return BENCH.prop.g.localToWorld(new THREE.Vector3(x, y, z)); }
 // モニターの正面から距離 d（yawOff だけ横から）
 function benchMonitorView(fill, yawOff, up) {
@@ -364,7 +366,7 @@ const BENCH_GUIDES = {
   shop: [['W / S', '選択'], ['F・左クリック', '決定'], ['右クリック', '戻る'], ['Esc', '終了']],
   list: [['W / S', '選択'], ['F・左クリック', '購入'], ['右クリック', '戻る'], ['Esc', '終了']],
   confirm: [['W / S', 'はい／いいえ'], ['F・左クリック', '決定'], ['右クリック', 'いいえ'], ['Esc', '終了']],
-  modify: [['ドラッグ', '所持品を頭に付ける'], ['付いた物を掴んで引く', '取り外し'], ['Q / E・タブをクリック', 'チップ／改造パーツ'], ['A / D', '頭を回す'], ['W / S', '頭を傾ける'], ['右クリック', '戻る'], ['Esc', '終了']],
+  modify: [['ドラッグ', '所持品を頭に付ける'], ['付いた物を掴んで引く', '取り外し'], ['Q / E・タブをクリック', 'チップ／改造パーツ'], ['W A S D', '頭を回す'], ['右クリック', '戻る'], ['Esc', '終了']],
   modDrag: [['頭の上で離す', '装着'], ['付いているチップに重ねる', '入れ替え'], ['所持品の欄で離す', '外す'], ['右クリック', 'キャンセル'], ['A / D', '頭を回す']],
   modDragHead: [['頭の上で離す', '付け直す'], ['付いているチップに重ねる', '入れ替え'], ['ほかの場所で離す', '外す（落ちて所持品へ）'], ['右クリック', '元に戻す'], ['A / D', '頭を回す']],
   modPull: [['そのまま引く', '引き抜く'], ['途中で離す', '元に戻る'], ['右クリック', 'キャンセル']],
@@ -588,26 +590,21 @@ function benchDrawList(c) {
     c.globalAlpha = 1;
     if (upgOwned(it.id) && upgEquipped(it.id)) { c.fillStyle = BC.hi; c.font = '16px sans-serif'; c.textAlign = 'right'; c.fillText('装着中', 408, y + 30); c.textAlign = 'left'; }
   });
-  // 右：詳細
+  // 右：詳細（アイテム名・画像・価格・効果の4項目。余白があれば説明文も出す）
   const x = 446, st = benchStatus(cur);
   c.strokeStyle = BC.dim; c.lineWidth = 2; c.strokeRect(x, 80, 546, 488);
-  c.fillStyle = BC.hi; c.font = 'bold 34px sans-serif'; c.fillText(cur.name, x + 20, 124);
-  benchDrawIcon(c, cur, x + 20, 140, 150);
-  c.font = 'bold 30px sans-serif'; c.fillStyle = st.col; c.fillText(cur.price.toLocaleString() + ' XP', x + 190, 176);
-  c.font = 'bold 22px sans-serif'; c.fillText(st.tag + (upgOwned(cur.id) ? (upgEquipped(cur.id) ? '・装着中' : '・所持品') : ''), x + 190, 210);
-  c.font = '18px sans-serif'; c.fillStyle = BC.dim;
-  c.fillText('種類：' + (cur.category === 'chip' ? 'チップ（頭の好きな場所に刺す）' : '改造パーツ（決まった場所に付く）'), x + 190, 244);
-  c.fillText('スロット：' + UPG_SLOTS[cur.slot].name, x + 190, 274);
-  let y = 322;
-  const sec = (label, text, col) => {
-    c.font = 'bold 20px sans-serif'; c.fillStyle = BC.dim; c.fillText(label, x + 20, y);
-    c.font = '21px sans-serif'; c.fillStyle = col || BC.fg;
-    y += 28 * benchWrap(c, text, x + 132, y, 396, 28, 3) + 8;
-  };
-  sec('効果', cur.effectText);
-  sec('デメリット', cur.demerit, cur.demerit === 'なし' ? BC.dim : BC.warn);
-  sec('操作', UPG_SLOTS[cur.slot].key);
-  sec('説明', cur.desc, BC.dim);
+  c.fillStyle = BC.hi; c.font = 'bold 34px sans-serif'; benchWrap(c, cur.name, x + 20, 126, 506, 36, 1);
+  benchDrawIcon(c, cur, x + 20, 146, 170);
+  c.font = 'bold 22px sans-serif'; c.fillStyle = BC.dim; c.fillText('価格', x + 212, 186);
+  c.font = 'bold 40px sans-serif'; c.fillStyle = st.col; c.fillText(cur.price.toLocaleString() + ' XP', x + 212, 232);
+  if (st.tag !== '購入可') { c.font = 'bold 22px sans-serif'; c.fillText(st.tag, x + 212, 272); }
+  let y = 360;
+  c.font = 'bold 22px sans-serif'; c.fillStyle = BC.dim; c.fillText('効果', x + 20, y);
+  y += 36;
+  c.font = '24px sans-serif'; c.fillStyle = BC.fg;
+  y += 34 * benchWrap(c, cur.effectText, x + 20, y, 506, 34, 5);
+  // フレーバーテキスト（余白があるときだけ）
+  if (BENCH_CFG.showFlavor && cur.desc && y + 30 < 560) { c.font = '19px sans-serif'; c.fillStyle = BC.dim; benchWrap(c, cur.desc, x + 20, y + 14, 506, 26, Math.floor((560 - y - 14) / 26)); }
 }
 function benchDrawConfirm(c) {
   const o = BENCH.open, it = benchListItems(o.cat)[o.listIdx[o.cat]];
@@ -1227,12 +1224,9 @@ function benchModInfo() {
   _infoKey = key;
   if (!id) { benchUi.info.innerHTML = '<div class="dim">アイテムにカーソルを合わせると説明が出ます</div>'; return; }
   const it = UPG_ITEM[id];
-  benchUi.info.innerHTML = '<b></b><div class="sl"></div><div class="ef"></div><div class="dm"></div><div class="ky"></div>';
+  benchUi.info.innerHTML = '<b></b><div class="ef"></div>';
   benchUi.info.querySelector('b').textContent = it.name + (upgEquipped(id) ? '（装着中）' : '');
-  benchUi.info.querySelector('.sl').textContent = (it.category === 'chip' ? 'チップ：頭の好きな場所に刺す' : '改造パーツ：' + UPG_SLOTS[it.slot].name);
-  benchUi.info.querySelector('.ef').textContent = '効果：' + it.effectText;
-  benchUi.info.querySelector('.dm').textContent = 'デメリット：' + it.demerit;
-  benchUi.info.querySelector('.ky').textContent = '操作：' + UPG_SLOTS[it.slot].key;
+  benchUi.info.querySelector('.ef').textContent = it.effectText;
 }
 function benchUpdateMod(rdt) {
   const m = BENCH.open.mod, P = BENCH.prop;

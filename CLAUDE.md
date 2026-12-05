@@ -7,7 +7,7 @@ https://hanio-stack.github.io/BKMoc/
   ステージ（セーフルーム／DEMO STAGE 1-1・1-2）は `stage.js`（仕組み）と `stages/*.js`（配置データ）。
   main.js からはステージ中だけ stage.js の入口（`stageKeyHook` / `stageConfine` / `updateStage` など）を呼ぶ。
   成長システム（XP・経験値の塊・アイテム定義・装着状態・性能の倍率・頭部アクション／ジャンプ拡張／頭の攻撃・プレイヤーの保存（localStorage `bk.player`））は `upgrades.js`。
-  数値は `UPG_CFG`、アイテムは `UPG_ITEMS`（データで定義。チップ5・改造パーツ4）、スロットは `UPG_SLOTS`。
+  数値は `UPG_CFG`、アイテムは `UPG_ITEMS`（データで定義。チップ4・改造パーツ3。削除中の物は `UPG_RETIRED_ITEMS`）、スロットは `UPG_SLOTS`。
   セーフルームのアップグレード機械（購入の画面・身体改造のドラッグ＆ドロップ・専用カメラ）は `bench.js`（調整値は `BENCH_CFG`）。
   デバッグはコンソールの `BKUpg.grant(n)` / `BKUpg.dump()` / `BKUpg.reset()` / `BKUpg.equip(id)`。
   LevelLab（マップ制作ツール）の書き出し JSON の取り込みは `levellab.js`（全マップ共通。マップ専用のコードは書かない）。
