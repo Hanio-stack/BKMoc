@@ -40,7 +40,7 @@ const BK_STAGES = window.BK_STAGES || {};
    記録は window.BK_STAGE_LOG（コンソールにも出す）。 */
 const BK_STAGE_KEYS = new Set(['id', 'label', 'title', 'kind', 'origin', 'fog', 'ambient', 'spawn', 'returnSpawn', 'spaces',
   'windows', 'doors', 'gas', 'lights', 'props', 'researchers', 'receptionist', 'stageDoor', 'upgradeBench', 'selectable', 'walks',
-  'armSupply', 'xpOrbs', 'corpses', 'arms', 'encounters', 'valves', 'lockDoor', 'armCheck', 'conveyor', 'assemble', 'finale', 'goal',
+  'armSupply', 'xpOrbs', 'tolerance', 'corpses', 'arms', 'encounters', 'valves', 'lockDoor', 'armCheck', 'conveyor', 'assemble', 'finale', 'goal',
   'missions', 'checkpoints', 'speaker', 'fills', 'taggedArms', 'lockName', 'specimen', 'decoBelts', 'mega', 'version', 'source',
   'valveObjective', 'levellab']);
 const BK_STAGE_LOG = window.BK_STAGE_LOG = [];
@@ -1532,6 +1532,7 @@ function buildGimmicks(L) {
   const def = L.def, B = L.batches, X = L.X, Z = L.Z;
   buildArmSupply(L);
   upgBuildXpOrbs(L);   // 経験値の塊（upgrades.js。データ xpOrbs）
+  upgBuildTolerance(L);   // 耐性剤（upgrades.js。データ tolerance）
   // --- バルブ（ミッションA） ---
   if (def.valves) {
     L.valves = {};

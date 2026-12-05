@@ -243,11 +243,17 @@ const synth = JSON.parse(fs.readFileSync(path.join(FIX, 'synthetic', 'two-rooms.
   const save0 = await upgSave0();
   const tmp = path.join(require('os').tmpdir(), 'bk-ll-synthetic.json');
   fs.writeFileSync(tmp, JSON.stringify(synth));
-  await tp(-5.2, 0, 90); await pickLabel('会話する'); await key('KeyF', 300);
-  const n = await ev(() => STG.dialog.spec.choices.findIndex((c) => c.label.indexOf('LevelLab の JSON') === 0));
-  for (let k = 0; k < 10 && await ev(() => STG.dialog.idx) !== n; k++) await key('KeyS', 80);
-  o.expect('受付に「LevelLab の JSON を読み込む」', await ev(() => STG.dialog.spec.choices[STG.dialog.idx].label), 'LevelLab の JSON を読み込む（試遊）');
-  const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 8000 }), key('KeyF', 100)]);
+  // ファイル選択の画面は負荷が高いと開かないことがある（ブラウザの操作の判定）。開かなければ受付からやり直す
+  let fc = null;
+  for (let attempt = 0; attempt < 3 && !fc; attempt++) {
+    if (await ev(() => !!STG.dialog)) { await key('Escape', 100); }
+    await tp(-5.2, 0, 90); await pickLabel('会話する'); await key('KeyF', 300);
+    const n = await ev(() => STG.dialog.spec.choices.findIndex((c) => c.label.indexOf('LevelLab の JSON') === 0));
+    for (let k = 0; k < 10 && await ev(() => STG.dialog.idx) !== n; k++) await key('KeyS', 80);
+    if (attempt === 0) o.expect('受付に「LevelLab の JSON を読み込む」', await ev(() => STG.dialog.spec.choices[STG.dialog.idx].label), 'LevelLab の JSON を読み込む（試遊）');
+    try { [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), key('KeyF', 100)]); }
+    catch (e) { console.log('    （ファイル選択が開かなかったのでやり直し）'); await wait(500); }
+  }
   await fc.setFiles(tmp);
   await o.waitFor(() => BK_LEVELLAB.lastReport && BK_LEVELLAB.lastReport.source === 'local', 5000);
   const lr = await ev(() => BK_LEVELLAB.lastReport);

@@ -667,6 +667,16 @@ body.manual-on #compass { display: none; }
 #upgJet i { display: block; width: 100%; background: #ffb050; }
 #upgToast.hidden, #upgSkill.hidden, #upgJet.hidden { display: none; }
 
+/* 右上の所持 XP（取得時にカウントアップして消える。Tab の目標表示中は出しっぱなし） */
+#upgXp { position: fixed; right: 24px; top: 18px; padding: 8px 16px; background: rgba(6, 12, 8, 0.82); border: 1px solid #3f8a50;
+  display: flex; align-items: baseline; gap: 10px; min-width: 170px; justify-content: flex-end; z-index: 31; }
+#upgXp.hidden { display: none; }
+#upgXp span { font-size: 13px; color: #8dff9e; letter-spacing: 0.1em; }
+#upgXp b { font-size: 28px; color: #e8ffb0; font-variant-numeric: tabular-nums; display: inline-block; transform-origin: right center; }
+#upgXp.pop b { animation: upgPop 0.18s ease-out; }
+#upgXp i { position: absolute; right: 18px; top: 52px; font-style: normal; font-size: 18px; text-shadow: 0 0 6px #000; }
+#upgXp i.up { color: #b8ff9a; }
+#upgXp i.down { color: #ff8a70; }
 /* チップの状態（右。付けているチップだけ） */
 #upgBuffs { position: fixed; right: 26px; top: 190px; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
 #upgBuffs .bf { background: rgba(8, 10, 12, 0.7); border-left: 3px solid #5a6a72; padding: 3px 10px; font-size: 12px; color: #a8b4b8; display: flex; gap: 10px; }
