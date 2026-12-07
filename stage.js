@@ -18,8 +18,8 @@
      作り直し : spawnDynamic()   … 敵・死体・床の腕を配置どおりに作る（入るとき／死んで戻るとき）
 
    ミッション（1-1）
-     A  3つのバルブ   人間の体・両腕が壊れていない拳（FIST）のときだけ回せる。
-                      バルブを回すと中央の扉のランプが1つ点き、3つで扉が開く
+     A  3つのバルブ   人間の体なら（腕に関係なく）F で蹴飛ばして回す。
+                      バルブが開くと中央の扉のランプが1つ点き、3つで扉が開く
      B  指定番号の腕  番号の付いた腕（tag）を付けて照合装置へ。腕は粉砕されて扉が開く。
                       番号の腕が壊れて世界のどこにも無くなったら、台座に1本だけ補充される
      C  搬送コンベア  ベルトの死体に乗り移る＝固定されて運ばれる（S.STRAPPED）。
@@ -88,7 +88,14 @@ const STAGE_CFG = {
   fadeHold: 0.25,          // 真っ暗のまま待つ時間(s)
   deathWait: 1.6,          // 死んでから暗転し始めるまで(s)
   interactAngle: 0.62,     // 照準からこれ（rad）より外れた物には反応しない（近くの物は緩める）
-  valveTime: 3.0,          // バルブを回す時間(s)
+  // バルブ：F で蹴飛ばして回す（人間モードならどの腕でも開けられる）
+  valveKick: {
+    approach: 0.25,        // 正面へ踏み込んで向きを合わせる時間(s)
+    impact: 0.42,          // 蹴りが当たるまで(s)
+    total: 1.75,           // 開くまで(s)（蹴った勢いで回り、減速して止まると開く）
+    spin: 17,              // 蹴った直後の回転の速さ(rad/s)
+    decay: 2.2,            // 回転が弱まる速さ(/s)
+  },
   corridorWall: 2.6,       // 通路の垂直な壁の高さ(m)。その上がかまぼこ天井
   doorSpeed: 1.6,          // 扉が開く速さ(1/s)
   supplyDelay: 4.0,        // 通常腕が足りない状態がこれだけ続いたら支給口に補充する(s)
@@ -2355,11 +2362,9 @@ function spawnGroundArm(kind, x, z, y, extra) {
    ミッションA：バルブ
    ========================================================= */
 const KIND_JP = { fist: '通常腕', gun: '銃腕', tentacle: '触手腕' };
+// 人間モードなら腕に関係なく開けられる（蹴って回すので）
 function valveCondition() {
-  const a = player.arms;
-  const fist = (s) => !s.lost && s.kind === ARM.FIST && !s.purged;
-  if (state !== S.HUMAN) return '人間の体でなければ回せない';
-  if (!fist(a.LEFT) || !fist(a.RIGHT)) return '普通の腕でなければ力が入らない……';
+  if (state !== S.HUMAN) return '人間の体でなければ蹴れない';
   return true;
 }
 function arenaActive() {
@@ -2372,14 +2377,13 @@ function startValve(v) {
   if (arenaActive()) { stageMsg(PLAYER_SPEAKER + '：今は手が離せない……'); return; }
   cancelCurrentAction();
   mouseHold.LEFT = null; mouseHold.RIGHT = null; gunHold.LEFT = false; gunHold.RIGHT = false;
-  STG.busy = { kind: 'valve', v, t: 0, from: playerPos.clone() };
-  sfx('equip');
+  STG.busy = { kind: 'valve', v, t: 0, from: playerPos.clone(), kicked: false, spinV: 0 };
 }
 function updateValve(b, dt) {
-  const v = b.v, T = STAGE_CFG.valveTime;
+  const v = b.v, C = STAGE_CFG.valveKick, T = C.total;
   b.t += dt;
-  // 正面に立って、ハンドルを見る
-  const k = Math.min(1, b.t / 0.35);
+  // 正面に踏み込んで、ハンドルを見る
+  const k = Math.min(1, b.t / C.approach);
   playerPos.x = b.from.x + (v.stand.x - b.from.x) * k;
   playerPos.z = b.from.z + (v.stand.z - b.from.z) * k;
   const dx = v.center.x - playerPos.x, dz = v.center.z - playerPos.z;
@@ -2390,12 +2394,22 @@ function updateValve(b, dt) {
   yaw += dyaw * Math.min(1, dt * 10);
   const tp = Math.atan2(v.center.y - EYE, Math.hypot(dx, dz));
   pitch += (tp - pitch) * Math.min(1, dt * 10);
-  // 回す（ハンドルと手が一緒に回る）。最初はかたく、だんだん回る
-  const u = Math.min(1, b.t / T);
-  const spd = (0.6 + 2.8 * u * u);
-  if (b.t > 0.35) v.spin += dt * spd;
+  // 蹴りが当たった瞬間：重い金属音と揺れ。その勢いでハンドルが一気に回り、だんだん止まる
+  if (!b.kicked && b.t >= C.impact) {
+    b.kicked = true;
+    b.spinV = C.spin;
+    sfx('weak'); sfx('clink');
+    addShake(0.45); addHitstop(0.07);
+    doFlash(0.12, '#fff0d8');
+  }
+  if (b.kicked) {
+    const prev = v.spin;
+    v.spin += b.spinV * dt;
+    b.spinV *= Math.exp(-C.decay * dt);
+    // スポークが1本通るごとに小さく鳴る（回転が速いほど細かく）
+    if (Math.floor(v.spin / (Math.PI / 2)) !== Math.floor(prev / (Math.PI / 2)) && b.spinV > 2) sfx('beep');
+  }
   v.wheel.rotation.z = -v.spin;
-  if (Math.floor(b.t * 3) !== Math.floor((b.t - dt) * 3)) addShake(0.05);
   if (b.t >= T) {
     STG.busy = null;
     STG.prog.valves[v.def.id] = true;
@@ -2414,31 +2428,34 @@ function updateValve(b, dt) {
     else stageMsg(gate + '：' + v.def.id + '系統 開放（' + n + ' / ' + all + '）', 2.6);
   }
 }
-// バルブを回している手。両手でハンドルの縁を握り、ハンドルと一緒に回る
-function stageHandsHook() {
+// バルブを蹴っている足（一人称の足 fpFoot）。踏み込んで、当たる瞬間にハンドルの中心へ伸び、戻る。
+// 足が見えるよう、蹴っているあいだは腕を少し下げる。足を動かしたら true
+const _kfA = new THREE.Vector3(), _kfB = new THREE.Vector3(), _kfQ = new THREE.Quaternion();
+function stageValveFoot() {
   const b = STG.busy;
-  if (!b || b.kind !== 'valve' || state !== S.HUMAN) return;
-  const v = b.v;
-  const [fx, fz] = faceVec(v.def.face);
-  const n = _sv1.set(fx, 0, fz);
-  const up = _sv2.set(0, 1, 0);
-  const right = _sv3.crossVectors(up, n);    // ハンドルの面の横方向
-  const k = Math.min(1, b.t / 0.3);
+  if (!b || b.kind !== 'valve' || state !== S.HUMAN || typeof fpFoot === 'undefined') return false;
+  const C = STAGE_CFG.valveKick, t = b.t;
+  let out;
+  if (t < C.impact) { const u = Math.max(0, (t - C.approach * 0.4) / (C.impact - C.approach * 0.4)); out = u * u * u; }   // 振りかぶって一気に前へ
+  else out = Math.max(0, 1 - (t - C.impact) / 0.4);                                                                        // 当たったら戻す
+  const lean = Math.min(1, t / C.approach) * (t < C.impact + 0.5 ? 1 : Math.max(0, 1 - (t - C.impact - 0.5) / 0.3));
+  // ハンドルの中心（の少し手前）をカメラの座標で
+  camera.updateMatrixWorld();
+  _kfQ.copy(camera.quaternion).invert();
+  _kfB.copy(b.v.center).sub(camera.position).applyQuaternion(_kfQ);
+  _kfB.z += 0.28;                                   // 靴の中心はつま先より後ろ
+  _kfA.set(0.14, -0.78, -0.25);                     // 構え（画面の下）
+  fpFoot.visible = true;
+  fpFoot.position.copy(_kfA.lerp(_kfB, out)).applyQuaternion(camera.quaternion).add(camera.position);
+  fpFoot.quaternion.copy(camera.quaternion);
+  // 腕を下げる
   for (const side of ['LEFT', 'RIGHT']) {
-    const hand = fpHands[side];
-    if (!hand.visible) continue;
-    // 手は左右（9時と3時）でハンドルを握り、ハンドルと一緒に回して、90°ごとに握り直す
-    const ph = (v.spin % (Math.PI / 2)) / (Math.PI / 2);
-    const swing = ph < 0.8 ? (ph / 0.8) : (1 - (ph - 0.8) / 0.2);
-    const base = (side === 'LEFT' ? Math.PI : 0) + 0.35 - swing * (Math.PI / 2) * 0.8;
-    const rim = v.center.clone().addScaledVector(right, Math.cos(base) * 0.36).addScaledVector(up, Math.sin(base) * 0.36)
-      .addScaledVector(n, 0.04);
-    const dir = rim.clone().sub(camera.position).normalize();
-    const pos = rim.clone().addScaledVector(dir, -0.55);
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir);
-    hand.position.lerp(pos, k);
-    hand.quaternion.slerp(q, k);
+    const h = fpHands[side];
+    if (!h || !h.visible) continue;
+    _kfA.set(0, -0.35 * lean, 0.1 * lean).applyQuaternion(camera.quaternion);
+    h.position.add(_kfA);
   }
+  return true;
 }
 
 /* =========================================================
@@ -2481,7 +2498,7 @@ function findTaggedArm(tag) {
   return null;
 }
 /* ---------- 予備腕の支給（腕を使い切っても詰まないように） ----------
-   今いる場所で手に入る「壊れていない番号なしの通常腕」が2本（バルブを回せる両腕ぶん）より少ない状態が
+   今いる場所で手に入る「壊れていない番号なしの通常腕」が2本（戦える両腕ぶん）より少ない状態が
    しばらく続いたら、近くの支給口に足りない本数だけ置く。数えるのは自分の腕・床の腕・乗り移れる死体の腕
    （ベルトの上の死体は数えない）。閉じたアリーナの中では、アリーナの中にある物だけを数え、中の支給口に置く。
    2本を超えては増えないので、壊すたびに無制限に増えることはない */
@@ -3278,7 +3295,7 @@ function stageCandidates() {
           act: () => { stageMsg(PLAYER_SPEAKER + '：' + (v.def.condText || 'まだ圧力がかかっていない……'), 3.0); sfx('bonk'); } });
         continue;
       }
-      out.push({ pos: v.pos, range: 2.2, label: 'バルブを回す', act: () => startValve(v) });
+      out.push({ pos: v.pos, range: 2.2, label: 'バルブを蹴って開ける', act: () => startValve(v) });
     }
     // 照合装置
     if (def.armCheck && isCurrent('armCheck')) {

@@ -142,7 +142,7 @@ const synth = JSON.parse(fs.readFileSync(path.join(FIX, 'synthetic', 'two-rooms.
   o.expect('中央ホールに入るとアリーナ（入口が閉まる）', await ev(() => [STG.enc.aFight.state, STG.L.doors.entrySeal.open]), ['active', false]);
   o.expect('倒しきる', await clearEnc('aFight'), 'cleared');
   await fists(); await valveF('A');
-  await pickLabel('バルブを回す'); await key('KeyF', 100);
+  await pickLabel('バルブを蹴って開ける'); await key('KeyF', 100);
   await o.waitFor(() => !STG.busy && STG.prog.valves.A, 8000); await wait(600);
   o.expect('A弁 → 西・東の扉が開く', [await doorOpen('westGate'), await doorOpen('eastGate'), await doorOpen('mainGate')], [true, true, false]);
 
@@ -153,7 +153,7 @@ const synth = JSON.parse(fs.readFileSync(path.join(FIX, 'synthetic', 'two-rooms.
   o.expect('2ウェーブを倒す', await clearEnc('bFight'), 'cleared');
   await wait(600);
   o.expect('bOut が開く（条件 cleared:bFight）', await doorOpen('bOut'), true);
-  await fists(); await valveF('B'); await pickLabel('バルブを回す'); await key('KeyF', 100);
+  await fists(); await valveF('B'); await pickLabel('バルブを蹴って開ける'); await key('KeyF', 100);
   await o.waitFor(() => !STG.busy && STG.prog.valves.B, 8000); await wait(500);
   o.expect('B弁 → 中央ホールへの近道が開く', await doorOpen('bShortcut'), true);
 
@@ -176,7 +176,7 @@ const synth = JSON.parse(fs.readFileSync(path.join(FIX, 'synthetic', 'two-rooms.
   o.expect('照合 → C扉が開く（valves の途中でも進められる）', [await ev(() => !!STG.prog.done.armA), await doorOpen('cGate'), await ev(() => currentMission().id)], [true, true, 'valves']);
   await tp(45, -27, 180); await wait(300);
   if (await ev(() => STG.enc.enc_cValve && STG.enc.enc_cValve.state === 'active')) await clearEnc('enc_cValve');
-  await fists(); await valveF('C'); await pickLabel('バルブを回す'); await key('KeyF', 100);
+  await fists(); await valveF('C'); await pickLabel('バルブを蹴って開ける'); await key('KeyF', 100);
   await o.waitFor(() => !STG.busy && STG.prog.valves.C, 8000); await wait(700);
   o.expect('3系統 → 最終扉が開く・valves 完了', [await doorOpen('mainGate'), await ev(() => !!STG.prog.done.valves)], [true, true]);
 
@@ -209,7 +209,7 @@ const synth = JSON.parse(fs.readFileSync(path.join(FIX, 'synthetic', 'two-rooms.
   await wait(400);
   await o.waitFor(() => STG.enc.fightB && STG.enc.fightB.state === 'active', 6000);
   o.expect('弁室の戦闘（cleared:fightB）', await clearEnc('fightB'), 'cleared');
-  await fists(); await valveF('V1'); await pickLabel('バルブを回す'); await key('KeyF', 100);
+  await fists(); await valveF('V1'); await pickLabel('バルブを蹴って開ける'); await key('KeyF', 100);
   await o.waitFor(() => !STG.busy && STG.prog.valves.V1, 8000); await wait(700);
   o.expect('V1 → gateB が開く', await doorOpen('gateB'), true);
   await ev(() => { const g = STG.def.goal; playerPos.set(STG.L.X(g.x), 0, STG.L.Z(g.z + 1.6)); yaw = 0; });

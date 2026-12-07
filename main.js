@@ -10535,7 +10535,6 @@ function animate() {
       }
     }
   }
-  stageHandsHook();        // バルブを両手で回している間の手
   /* --- 触手腕の見た目（アイドルのうねり／薙ぎ払い／伸ばした触手）--- */
   updateTentacleArms(rdt);
   /* --- 爆弾のランプ・チェーン、弱点の印、置いてある手首アイテム --- */
@@ -10564,7 +10563,7 @@ function animate() {
     const local = new THREE.Vector3(0.12, -0.6, -0.4 - out);
     fpFoot.position.copy(local.applyQuaternion(camera.quaternion)).add(camera.position);
     fpFoot.quaternion.copy(camera.quaternion);
-  } else fpFoot.visible = false;
+  } else if (!stageValveFoot()) fpFoot.visible = false;   // バルブを蹴っている足（stage.js）
 
   /* --- UI --- */
   updateTargets();
