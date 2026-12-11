@@ -13,7 +13,7 @@ async function open(opts = {}) {
   });
   const vw = opts.w || 960, vh = opts.h || 540;
   // PW_DPR：描画解像度の倍率。遅いマシンでフレームが落ちて実時間とずれるときに下げる（例 0.5）
-  const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: +process.env.PW_DPR || 1 });
+  const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: +process.env.PW_DPR || 1, ...(opts.recordVideo ? {recordVideo:{dir:path.join(__dirname,'shots'),size:{width:vw,height:vh}}} : {}) });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(String(e) + ' @ ' + String(e.stack).split('\n').slice(1, 3).join(' | ')));
@@ -26,7 +26,7 @@ async function open(opts = {}) {
     Element.prototype.requestPointerLock = function () { el = this; document.dispatchEvent(new Event('pointerlockchange')); };
     Element.prototype.requestFullscreen = function () { return Promise.reject(); };
   });
-  await page.goto('file://' + (opts.root || ROOT) + '/index.html');
+  await page.goto('file://' + (opts.root || ROOT) + '/index.html' + (opts.query || ''));
   await page.waitForTimeout(1500);
   await page.click('#startOverlay');
   await page.waitForTimeout(500);
