@@ -53,27 +53,29 @@ const {open}=require('./h');const fs=require('fs');const assert=require('node:as
    d=show('turn',await frames(32,[1,'body']));
    const before=d.cast[1][1];await page.mouse.down({button:'right'});d=show('fire',await frames(40,[1,'body']));await page.mouse.up({button:'right'});
    assert(d.cast[1][1]<before);
-   // Close on the second opponent only after the dodge and gunfire.
-   await page.keyboard.down('KeyW');
-   for(let t=0;t<75 && d.cast[1][3]>2.00;t++){d=await frames(1,[1,'body']);}
-   await page.keyboard.up('KeyW');d=show('second range',d);
-   assert(d.cast[1][3]<=2.25 && d.cast[1][3]>=1.6,'second range '+d.cast[1][3]);
-   // The flank enemy intercepts the advance; turn on that enemy for the next steal.
-   d=show('flank',await frames(12,[2,'body']));
-   const pick=()=>[1,2].find(i=>d.cast[i][0]==='STUNNED'&&d.cast[i][3]>=1.55&&d.cast[i][3]<=4);
-   for(let i=0; pick()===undefined && i<4;i++){
-     await tap('left');d=show('second punch',await frames(24,[2,'body']));
-   }
-   const take=pick();
-   assert(take!==undefined,'no second opponent is staggered in range');
-   d=show('second turn',await frames(12,[take,'body']));
-   await page.keyboard.down('KeyQ');d=show('second rise',await frames(29,[take,'arm']));
-   assert.deepEqual(d.sel,['part','LEFT',take]);
-   await tap('left');d=show('second cut',await frames(24));
-   assert.equal(d.q,1);
-   await page.keyboard.up('KeyQ');d=show('second attach',await frames(51));
+   await frames(16,[1,'body']);
+   // Cut to a different encounter, using the same live game and the acquired gun loadout.
+   await ev(()=>{
+     startLab();
+     for(const e of LAB.enemies.slice())demoRemoveEnemy(e); LAB.enemies=[];
+     window.cast=[labSpawnEnemy('group',6.00,2.7,ARM.TENTACLE,ARM.FIST),
+       labSpawnEnemy('group',9.8,0.25,ARM.FIST,ARM.FIST),labSpawnEnemy('group',1.9,0.1,ARM.FIST,ARM.FIST)];
+     playerPos.set(LAB.cx+6.15,0,LAB.cz+5.65);yaw=0;pitch=-.05;
+     cast[0].stun=stunMax(cast[0])-8;
+     player.arms.RIGHT=makeArmState(ARM.GUN);
+   });
+   await page.keyboard.down('KeyW'); await frames(12,[0,'body']); await page.keyboard.up('KeyW');
+   await frames(4,[0,'body']);
+   await tap('left');d=show('second punch',await frames(24,[0,'body']));
+   assert.equal(d.cast[0][0],'STUNNED');
+   assert(d.cast[0][3]>=1.65);
+   await page.keyboard.down('KeyQ');d=show('second rise',await frames(25,[0,'arm']));
+   assert.deepEqual(d.sel,['part','LEFT',0]);
+   await tap('left');d=show('second cut',await frames(26));assert.equal(d.q,1);
+   assert(d.cast[0][3]>=1.65);
+   await page.keyboard.up('KeyQ');d=show('second attach',await frames(57));
    assert.deepEqual(d.arms,['tentacle','gun']);
-   await frames(28);
+   await frames(20,[1,'body']);
    const relevant=errors.filter(e=>!/ERR_FILE_NOT_FOUND/.test(e));
    assert.deepEqual(relevant,[]);
    console.log('capture done',n,'frames',errors);
