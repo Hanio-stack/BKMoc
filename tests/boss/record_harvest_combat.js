@@ -8,7 +8,7 @@ const {open}=require('./h');const fs=require('fs');const assert=require('node:as
    await ev(()=>{
      clock.getDelta=()=>1/60; startLab();
      for(const e of LAB.enemies.slice())demoRemoveEnemy(e); LAB.enemies=[];
-     window.cast=[labSpawnEnemy('group',5.65,2.7,ARM.GUN,ARM.FIST),labSpawnEnemy('group',8.6,1.5,ARM.TENTACLE,ARM.FIST),labSpawnEnemy('group',2.05,0.05,ARM.FIST,ARM.FIST)];
+     window.cast=[labSpawnEnemy('group',5.65,2.7,ARM.GUN,ARM.FIST),labSpawnEnemy('group',8.6,1.5,ARM.TENTACLE,ARM.FIST),labSpawnEnemy('group',2.05,0.05,ARM.TENTACLE,ARM.FIST)];
      playerPos.set(LAB.cx+5.8,0,LAB.cz+5.65);yaw=0;pitch=-.05;
      cast[0].stun=stunMax(cast[0])-8;
      cast[1].stun=72;
@@ -58,12 +58,15 @@ const {open}=require('./h');const fs=require('fs');const assert=require('node:as
    for(let t=0;t<75 && d.cast[1][3]>2.00;t++){d=await frames(1,[1,'body']);}
    await page.keyboard.up('KeyW');d=show('second range',d);
    assert(d.cast[1][3]<=2.25 && d.cast[1][3]>=1.6,'second range '+d.cast[1][3]);
-   for(let i=0; d.cast[1][0]!=='STUNNED' && i<3;i++){
-     await tap('left');d=show('second punch',await frames(24,[1,'body']));
+   // The flank enemy intercepts the advance; turn on that enemy for the next steal.
+   d=show('flank',await frames(12,[2,'body']));
+   for(let i=0; d.cast[2][0]!=='STUNNED' && i<4;i++){
+     await tap('left');d=show('second punch',await frames(24,[2,'body']));
    }
-   assert.equal(d.cast[1][0],'STUNNED');
-   await page.keyboard.down('KeyQ');d=show('second rise',await frames(28,[1,'arm']));
-   assert.deepEqual(d.sel,['part','LEFT',1]);
+   assert.equal(d.cast[2][0],'STUNNED');
+   assert(d.cast[2][3]>=1.55,'second steal too close '+d.cast[2][3]);
+   await page.keyboard.down('KeyQ');d=show('second rise',await frames(28,[2,'arm']));
+   assert.deepEqual(d.sel,['part','LEFT',2]);
    await tap('left');d=show('second cut',await frames(24));
    assert.equal(d.q,1);
    await page.keyboard.up('KeyQ');d=show('second attach',await frames(51));
