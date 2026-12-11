@@ -761,3 +761,16 @@ body.upg-open #upgSkill, body.upg-open #upgJet, body.upg-open #upgBuffs, body.up
   #benchInv .hd { font-size: 17px; padding-bottom: 6px; }
   #benchInv .tabs span { padding: 6px 4px 5px; font-size: 16px; }
 }
+
+/* ハーベスト実験：切断済みは白、装着予約は左右の発光色。照準で色を上書きしない。 */
+.shoulder-target.harvest-arm {
+  --harvest-color: #f1f3f5;
+  border-color: var(--harvest-color);
+  box-shadow: 0 0 9px var(--harvest-color), inset 0 0 5px var(--harvest-color);
+}
+.shoulder-target.harvest-arm.harvest-left { --harvest-color: #42a5ff; }
+.shoulder-target.harvest-arm.harvest-right { --harvest-color: #ff454c; }
+.shoulder-target.harvest-arm.selected {
+  border-color: var(--harvest-color);
+  box-shadow: 0 0 15px var(--harvest-color), inset 0 0 7px var(--harvest-color);
+}
