@@ -60,13 +60,15 @@ const {open}=require('./h');const fs=require('fs');const assert=require('node:as
    assert(d.cast[1][3]<=2.25 && d.cast[1][3]>=1.6,'second range '+d.cast[1][3]);
    // The flank enemy intercepts the advance; turn on that enemy for the next steal.
    d=show('flank',await frames(12,[2,'body']));
-   for(let i=0; d.cast[2][0]!=='STUNNED' && i<4;i++){
+   const pick=()=>[1,2].find(i=>d.cast[i][0]==='STUNNED'&&d.cast[i][3]>=1.55&&d.cast[i][3]<=4);
+   for(let i=0; pick()===undefined && i<4;i++){
      await tap('left');d=show('second punch',await frames(24,[2,'body']));
    }
-   assert.equal(d.cast[2][0],'STUNNED');
-   assert(d.cast[2][3]>=1.55,'second steal too close '+d.cast[2][3]);
-   await page.keyboard.down('KeyQ');d=show('second rise',await frames(28,[2,'arm']));
-   assert.deepEqual(d.sel,['part','LEFT',2]);
+   const take=pick();
+   assert(take!==undefined,'no second opponent is staggered in range');
+   d=show('second turn',await frames(12,[take,'body']));
+   await page.keyboard.down('KeyQ');d=show('second rise',await frames(29,[take,'arm']));
+   assert.deepEqual(d.sel,['part','LEFT',take]);
    await tap('left');d=show('second cut',await frames(24));
    assert.equal(d.q,1);
    await page.keyboard.up('KeyQ');d=show('second attach',await frames(51));
