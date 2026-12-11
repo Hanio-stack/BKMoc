@@ -34,13 +34,19 @@ const {open}=require('./h');const fs=require('fs');const assert=require('node:as
    }
    const show=(s,d)=>{console.log(s,n,JSON.stringify(d));return d};
    async function tap(btn){await page.mouse.down({button:btn});await page.mouse.up({button:btn})}
-   await page.keyboard.down('KeyW');show('approach',await frames(25,[0,'body']));await page.keyboard.up('KeyW');
+   await page.keyboard.down('KeyW');
+   show('approach',await frames(12,[0,'body']));await page.keyboard.up('KeyW');
+   await frames(4,[0,'body']);
    await tap('left');let d=show('punch',await frames(24,[0,'body']));
    assert.equal(d.cast[0][0],'STUNNED');
+   assert(d.cast[0][3]>=1.65, 'too close at punch: '+d.cast[0][3]);
    await page.keyboard.down('KeyQ');d=show('rise',await frames(25,[0,'arm']));
    assert.deepEqual(d.sel,['part','LEFT',0]);
    await tap('right');d=show('cut',await frames(22));assert.equal(d.q,1);
-   await page.keyboard.up('KeyQ');d=show('attach',await frames(47));assert.equal(d.arms[1],'gun');
+   assert(d.cast[0][3]>=1.65, 'too close at cut: '+d.cast[0][3]);
+   await page.keyboard.up('KeyQ');
+   await page.keyboard.down('KeyS');show('make space',await frames(16));await page.keyboard.up('KeyS');
+   d=show('attach',await frames(31));assert.equal(d.arms[1],'gun');
    await page.keyboard.down('KeyD');await page.keyboard.press('ShiftLeft');
    show('dodge',await frames(25)); await page.keyboard.up('KeyD');
    d=show('turn',await frames(32,[1,'body']));
