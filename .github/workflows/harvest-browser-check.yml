@@ -1,19 +1,17 @@
-name: Harvest browser check
+name: Harvest baseline comparison
 on:
   push:
     branches: [experiment/harvest-browser-check]
 permissions:
   contents: read
 jobs:
-  test:
+  baseline:
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        test: [t_harvest, t_logic, t_wrist, t_bomb, t_core, t_down, t_eat, t_rise, t_equip, t_reset, t_reg, t_asura, t_stage, t_stage12, t_upgrade, t_levellab]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: a36f3543b8fce67068228d8f2fb4e4802e23701d
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -23,13 +21,12 @@ jobs:
         run: npx playwright install --with-deps chromium
       - working-directory: tests/boss
         env:
-          BK_HARVEST_VIDEO: '1'
           PW_DPR: '0.75'
-        run: node ${{ matrix.test }}.js
+        run: node t_levellab.js
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ matrix.test }}-shots
+          name: baseline-levellab-shots
           path: tests/boss/shots/
           if-no-files-found: ignore
           retention-days: 3
