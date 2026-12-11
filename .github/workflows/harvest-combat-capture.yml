@@ -1,0 +1,37 @@
+name: BK multi-enemy capture
+on:
+  push:
+    branches: [dot/capture-harvest-combat-20261211]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: tests/boss
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Prepare encoding tools
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - name: Capture actual game frames
+        run: REC=1 node record_harvest_combat.js
+      - name: Encode 60fps preview
+        run: |
+          ffmpeg -hide_banner -loglevel error -framerate 60 -start_number 1 -i frames/%05d.jpg -an -c:v libx264 -pix_fmt yuv420p -crf 19 -movflags +faststart BK_Arm_Harvest_Combat_60fps.mp4
+          ffprobe -v error -show_entries stream=width,height,avg_frame_rate,nb_frames,duration -of json BK_Arm_Harvest_Combat_60fps.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bk-harvest-combat-60fps
+          path: tests/boss/BK_Arm_Harvest_Combat_60fps.mp4
+          if-no-files-found: error
