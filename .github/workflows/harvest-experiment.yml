@@ -1,7 +1,7 @@
 name: Harvest experiment validation
 on:
   push:
-    branches: [experiment/harvest-tentacle-graft]
+    branches: [experiment/harvest-tentacle-graft, experiment/harvest-multi-select]
 permissions:
   contents: read
 jobs:
@@ -20,9 +20,19 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Harvest experiment and recording
         run: BK_HARVEST_VIDEO=1 node t_harvest.js
-      - name: Existing regression suite
+      - name: Capture 60fps real game frames
         if: ${{ !cancelled() }}
-        run: npm test
+        run: |
+          node record_harvest60.js
+          ffmpeg -hide_banner -loglevel error -framerate 60 -i shots/harvest60/%05d.png -c:v libx264 -pix_fmt yuv420p -crf 18 -movflags +faststart shots/harvest_multi_60fps.mp4
+          ffprobe -v error -show_entries stream=avg_frame_rate,nb_frames -of json shots/harvest_multi_60fps.mp4
+          rm -rf shots/harvest60
+      - name: Existing combat regression tests
+        if: ${{ !cancelled() }}
+        run: |
+          for t in t_logic t_wrist t_bomb t_core t_down t_eat t_rise t_equip t_reset t_reg t_asura; do
+            node "$t.js" || exit 1
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
