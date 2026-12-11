@@ -8,9 +8,10 @@ const {open}=require('./h');const fs=require('fs');const assert=require('node:as
    await ev(()=>{
      clock.getDelta=()=>1/60; startLab();
      for(const e of LAB.enemies.slice())demoRemoveEnemy(e); LAB.enemies=[];
-     window.cast=[labSpawnEnemy('group',5.65,2.7,ARM.GUN,ARM.FIST),labSpawnEnemy('group',8.1,1.5,ARM.FIST,ARM.FIST),labSpawnEnemy('group',4,0.2,ARM.FIST,ARM.FIST)];
+     window.cast=[labSpawnEnemy('group',5.65,2.7,ARM.GUN,ARM.FIST),labSpawnEnemy('group',8.6,1.5,ARM.TENTACLE,ARM.FIST),labSpawnEnemy('group',2.05,0.05,ARM.FIST,ARM.FIST)];
      playerPos.set(LAB.cx+5.8,0,LAB.cz+5.65);yaw=0;pitch=-.05;
      cast[0].stun=stunMax(cast[0])-8;
+     cast[1].stun=72;
    });
    async function frames(count,target=null){
      let data;
@@ -26,7 +27,7 @@ const {open}=require('./h');const fs=require('fs');const assert=require('node:as
            pitch=Math.max(-1.3,Math.min(1.3,pitch-Math.max(-.065,Math.min(.065,(s.y-innerHeight/2)*.00135))));
          }
          animate(); const t=selectedTarget;
-         return {state,arms:[player.arms.LEFT.kind,player.arms.RIGHT.kind],q:graftArms.length,p:[playerPos.x,playerPos.z],cast:cast.map(e=>[e.state,e.hp,e.stun,Math.round(e.group.position.distanceTo(playerPos)*100)/100]),sel:t?[t.kind,t.entry?.key,cast.indexOf(t.entry?.enemy)]:null,bullets:projectiles.length,php:player.hp};
+         return {state,arms:[player.arms.LEFT.kind,player.arms.RIGHT.kind],q:graftArms.length,p:[playerPos.x,playerPos.z],cast:cast.map(e=>[e.state,e.hp,e.stun,Math.round(e.group.position.distanceTo(playerPos)*100)/100]),sel:t?[t.kind,t.entry?.key,cast.indexOf(t.entry?.enemy)]:null,bullets:projectiles.length,php:player.hp,screen:cast.map(e=>{const s=projectToScreen(e.group.position.clone().add(new THREE.Vector3(0,1.5,0)));return s.front?Math.round(s.x):null})};
        },target);
        n++; if(rec) await page.screenshot({type:'jpeg',quality:92,path:'frames/'+String(n).padStart(5,'0')+'.jpg'});
      }
@@ -51,8 +52,23 @@ const {open}=require('./h');const fs=require('fs');const assert=require('node:as
    show('dodge',await frames(25)); await page.keyboard.up('KeyD');
    d=show('turn',await frames(32,[1,'body']));
    const before=d.cast[1][1];await page.mouse.down({button:'right'});d=show('fire',await frames(40,[1,'body']));await page.mouse.up({button:'right'});
-   await frames(45,[1,'body']);
    assert(d.cast[1][1]<before);
+   // Close on the second opponent only after the dodge and gunfire.
+   await page.keyboard.down('KeyW');
+   for(let t=0;t<75 && d.cast[1][3]>2.00;t++){d=await frames(1,[1,'body']);}
+   await page.keyboard.up('KeyW');d=show('second range',d);
+   assert(d.cast[1][3]<=2.25 && d.cast[1][3]>=1.6,'second range '+d.cast[1][3]);
+   for(let i=0; d.cast[1][0]!=='STUNNED' && i<3;i++){
+     await tap('left');d=show('second punch',await frames(24,[1,'body']));
+   }
+   assert.equal(d.cast[1][0],'STUNNED');
+   await page.keyboard.down('KeyQ');d=show('second rise',await frames(28,[1,'arm']));
+   assert.deepEqual(d.sel,['part','LEFT',1]);
+   await tap('left');d=show('second cut',await frames(24));
+   assert.equal(d.q,1);
+   await page.keyboard.up('KeyQ');d=show('second attach',await frames(51));
+   assert.deepEqual(d.arms,['tentacle','gun']);
+   await frames(28);
    const relevant=errors.filter(e=>!/ERR_FILE_NOT_FOUND/.test(e));
    assert.deepEqual(relevant,[]);
    console.log('capture done',n,'frames',errors);
