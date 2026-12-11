@@ -277,6 +277,7 @@ const CONFIG = {
   harvestReachTime: 0.14,      // Q解除から把持（実時間）
   harvestApproachTime: 0.29,   // 旧腕排出まで
   harvestAttachTime: 0.38,     // Q解除から装着（FPS復帰後）
+  harvestRetractTime: 0.10,    // 装着後、脚を頭に格納
   harvestFloatHeight: 0.48,
   harvestFloatRise: 0.20,
   armGraftTime: 0.42,          // 旧方式（比較用）
@@ -1526,7 +1527,9 @@ resetCorpses();
 /* ---------- 切断された部位 / パージ手首 ---------- */
 let severedParts = []; // { obj, key, vel:Vector3, phase, dropAt, spin } … 今は頭だけ
 let graftArms = [];    // 体へ吸着中の腕。実験では phase=queued/recover
-const harvestLegacy = new URLSearchParams(window.location.search).get('harvest') === 'legacy';
+// 既定は従来仕様。URLに ?harvest=tentacle を付けた場合だけ実験を有効にする。
+const harvestLegacy = new URLSearchParams(window.location.search).get('harvest') !== 'tentacle';
+let harvestRetracts = [];
 let harvestReturning = false;
 let projectiles = [];
 
@@ -3212,7 +3215,7 @@ function updateEnemyVisual(en, wdt) {
    ・スロー＋その場に固定（移動はオミット）・蜘蛛脚は□を狙ったときだけ頭から出る
    ========================================================= */
 function startRising() {
-  if (!harvestLegacy && graftArms.some(g => g.phase === 'recover' && !g.landed)) return;
+  if (!harvestLegacy && (harvestRetracts.length || graftArms.some(g => g.phase === 'recover' && !g.landed))) return;
   punchBuffer = null;          // 同上
   // ライジングもキャンセル行動。振り抜き以降のパンチ／キックから直接入れる
   if (!canCancelNow()) return;
@@ -3610,7 +3613,7 @@ function shoulderWorld(key) {
     playerPos.z - Math.sin(yaw) * sx);
 }
 
-// 旧吸着方式は ?harvest=legacy で比較可能。
+// ?harvest=tentacle で腕回収実験を有効にする。通常URLは旧吸着方式。
 function startArmGraft(obj, key, from, armState) {
   if (!harvestLegacy && (state === S.RISE_IN || state === S.RISING)) {
     // 予約枠は左右1本ずつ。通常入力では切断前に弾く。
@@ -3690,7 +3693,7 @@ function ejectOldArm(key) {
 
 function finishArmGraft(g) {
   scene.remove(g.obj);
-  ejectOldArm(g.key);              // 交換なので古い方は外れて飛ぶ
+  if (!g.ejected) ejectOldArm(g.key); // 実験では接続直前に排出済み
   // 奪った腕は必ずフルHP。種類（拳／銃）も敵のものを引き継ぐ
   player.arms[g.key] = g.armState ? g.armState : makeArmState(g.kind, { swapped: true });
   player.gunRecoil[g.key] = 0;
@@ -3801,18 +3804,34 @@ function updateHarvestGraft(g,dt) {
     const u=Math.min(1,(g.t-approach)/(end-approach));
     g.obj.position.copy(waypoint).lerp(dock,u*u);
   }
-  const targetQ=viewQ.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),Math.PI/2));
+  const targetQ=viewQ.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),g.rack ? -Math.PI/2 : Math.PI/2));
   g.obj.quaternion.copy(g.grabQuat).slerp(targetQ,Math.min(1,(g.t-reach)/(end-reach)));
   drawHarvestLeg(g,g.obj.position);
   if (g.t>=end && state===S.HUMAN) {
     g.landed=true;
-    disposeHarvestLeg(g);
+    // 装着後は腕と独立させ、脚の先を頭まで引き戻してから破棄する。
+    harvestRetracts.push({key:g.key,recoveryLeg:g.recoveryLeg,from:g.obj.position.clone(),t:0});
+    g.recoveryLeg=null;
     finishArmGraft(g);
   }
 }
+function updateHarvestRetracts(dt) {
+  for (const g of harvestRetracts) {
+    g.t+=dt;
+    const u=Math.min(1,g.t/CONFIG.harvestRetractTime);
+    const sign=g.key==='LEFT'?-1:1;
+    const root=headPos.clone().add(new THREE.Vector3(Math.cos(yaw)*sign*0.16,-0.12,-Math.sin(yaw)*sign*0.16));
+    if (u>=1 || state!==S.HUMAN || player.hp<=0) disposeHarvestLeg(g);
+    else drawHarvestLeg(g,g.from.clone().lerp(root,u*(2-u)));
+  }
+  harvestRetracts=harvestRetracts.filter(g=>g.recoveryLeg);
+}
 function updateArmGrafts(dt) {
+  if (!harvestLegacy) {
+    if (player.hp<=0) {cancelArmGrafts();return;}
+    updateHarvestRetracts(dt);
+  }
   if (!graftArms.length) return;
-  if (!harvestLegacy && player.hp<=0) {cancelArmGrafts();return;}
   const W = CONFIG.armGraftWindup;
   for (const g of graftArms) {
     if (g.phase) {updateHarvestGraft(g,dt);continue;}
@@ -3839,11 +3858,17 @@ function updateArmGrafts(dt) {
 
 function cancelArmGrafts() {
   for (const g of graftArms) { disposeHarvestLeg(g); scene.remove(g.obj); }
+  for (const g of harvestRetracts) disposeHarvestLeg(g);
+  harvestRetracts=[];
   graftArms = [];
   harvestReturning=false;
 }
 
+function harvestSlotOccupied(side) {
+  return !harvestLegacy && graftArms.some(g=>g.phase==='queued' && g.key===side && !g.landed);
+}
 function cutPart(entry, side) {
+  if (entry.key!=='HEAD' && harvestSlotOccupied(side || entry.key)) return;
   const pivot = entry.pivot;
   if (!pivot || !pivot.parent) return;
   const en = entry.enemy;
@@ -3916,6 +3941,7 @@ function cutPart(entry, side) {
 // ライジング中に死体の腕を斬る。表現はスタン中の敵の腕と同じ（吸着して交換）。
 // 死体側はその腕を失う（乗っ取っても欠けたまま）
 function cutCorpseArm(t, side) {
+  if (harvestSlotOccupied(side || t.key)) return;
   const c = t.corpse, key = t.key, pivot = t.pivot;
   if (!pivot || !pivot.parent || !c.arms[key]) return;
   pivot.updateWorldMatrix(true, false);
@@ -3948,6 +3974,7 @@ function cutCorpseArm(t, side) {
 // 取り方・アニメーション・付く側の決まり方（押したボタンの側）を全部共通にしてある
 function takeGroundArm(t, side) {
   const p = t.part;
+  if (harvestSlotOccupied(side || p.key)) return;
   if (severedParts.indexOf(p) < 0) return;   // 寿命切れと同フレームの取りこぼし防止
   const wp = p.obj.position.clone();
   removeSeveredPart(p, false);               // 配列と□だけ外す。メッシュはグラフトが使う
@@ -8195,6 +8222,7 @@ function updateBossEat(en, wdt) {
 
 // 食べている腕を取り返した（ライジングで□を斬った）
 function bossEatRetrieve(en, side) {
+  if (harvestSlotOccupied(side)) return;
   const e = en.eat;
   if (!e || !e.started || en.state !== E.BOSS_EAT) return;
   const wp = new THREE.Vector3();
@@ -10006,12 +10034,17 @@ function signInRange() {
    見本は棚に残したまま、グラフト演出用の使い捨てメッシュだけを飛ばす。
    付き方も付く側（押したボタンの側）も、敵の腕・床の腕とまったく同じ扱い   */
 function takeRackArm(t, side) {
+  if (harvestSlotOccupied(side)) return;
   const sl = t.slot;
   const ghost = buildRackArm(sl.kind);
   ghost.position.copy(sl.world);
   scene.add(ghost);
   selectedTarget = null;
   startArmGraft(ghost, side, sl.world.clone(), makeArmState(sl.kind));
+  if (!harvestLegacy) {
+    const g=graftArms.find(g=>g.obj===ghost);
+    if (g) g.rack=true;
+  }
   sl.pulse = 1;                     // 見本が一度膨らむ。「まだ在庫がある」ことの合図
   addHitstop(0.10);
   addShake(0.20);
