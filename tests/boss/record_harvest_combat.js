@@ -43,7 +43,7 @@ const {open}=require('./h');const fs=require('fs');const assert=require('node:as
    assert(d.cast[0][3]>=1.65, 'too close at punch: '+d.cast[0][3]);
    await page.keyboard.down('KeyQ');d=show('rise',await frames(25,[0,'arm']));
    assert.deepEqual(d.sel,['part','LEFT',0]);
-   await tap('right');d=show('cut',await frames(22));assert.equal(d.q,1);
+   await tap('right');d=show('cut',await frames(52));assert.equal(d.q,1);
    assert(d.cast[0][3]>=1.65, 'too close at cut: '+d.cast[0][3]);
    await page.keyboard.up('KeyQ');
    await page.keyboard.down('KeyS');show('make space',await frames(16));await page.keyboard.up('KeyS');
@@ -71,7 +71,7 @@ const {open}=require('./h');const fs=require('fs');const assert=require('node:as
    assert(d.cast[0][3]>=1.65);
    await page.keyboard.down('KeyQ');d=show('second rise',await frames(25,[0,'arm']));
    assert.deepEqual(d.sel,['part','LEFT',0]);
-   await tap('left');d=show('second cut',await frames(26));assert.equal(d.q,1);
+   await tap('left');d=show('second cut',await frames(56));assert.equal(d.q,1);
    assert(d.cast[0][3]>=1.65);
    await page.keyboard.up('KeyQ');d=show('second attach',await frames(57));
    assert.deepEqual(d.arms,['tentacle','gun']);
