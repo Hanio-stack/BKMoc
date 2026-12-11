@@ -41,9 +41,11 @@ const {open}=require('./h');const fs=require('fs');const assert=require('node:as
    assert.deepEqual(d.sel,['part','LEFT',0]);
    await tap('right');d=show('cut',await frames(22));assert.equal(d.q,1);
    await page.keyboard.up('KeyQ');d=show('attach',await frames(47));assert.equal(d.arms[1],'gun');
-   await page.keyboard.down('KeyA'); show('turn',await frames(22,[1,'body']));await page.keyboard.up('KeyA');
+   await page.keyboard.down('KeyD');await page.keyboard.press('ShiftLeft');
+   show('dodge',await frames(25)); await page.keyboard.up('KeyD');
+   d=show('turn',await frames(32,[1,'body']));
    const before=d.cast[1][1];await page.mouse.down({button:'right'});d=show('fire',await frames(40,[1,'body']));await page.mouse.up({button:'right'});
-   await frames(30,[1,'body']);
+   await frames(45,[1,'body']);
    assert(d.cast[1][1]<before);
    const relevant=errors.filter(e=>!/ERR_FILE_NOT_FOUND/.test(e));
    assert.deepEqual(relevant,[]);
