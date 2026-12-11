@@ -10859,7 +10859,8 @@ function animate() {
        : selectedTarget.kind === 'groundArm' ? 'GROUND ARM ' + selectedTarget.part.key
        : selectedTarget.kind === 'rackArm' ? 'RACK ' + selectedTarget.slot.kind.toUpperCase()
        : selectedTarget.kind === 'bossEat' ? 'BOSS EAT'
-       : selectedTarget.entry.key) : 'NONE';
+       : selectedTarget.kind === 'harvestArm' ? 'FLOAT ARM ' + (selectedTarget.graft.key || 'FREE')
+       : selectedTarget.entry?.key || 'NONE') : 'NONE';
   const room = currentRoom();
   ui.room.textContent = STG.area ? stageRoomLabel() : DEMO.active
     ? 'DEMO ' + (DEMO.phase === 'CLEAR' ? 'CLEAR' : 'W' + (Math.max(0, DEMO.wave) + 1))
