@@ -3508,6 +3508,10 @@ function updateSpiderLegs(dt) {
 
   for (const leg of spiderLegs) {
     const s = leg.sign;
+    // 回収用の伸縮表現に差し替える脚だけ通常の外殻を隠す。
+    const recovering = !harvestLegacy && leg.index === mid &&
+      graftArms.some(g => g.phase === 'recover' && !g.landed && (g.key === 'LEFT' ? -1 : 1) === s);
+    leg.root.visible = !recovering;
     leg.root.position.copy(rootPos);
     leg.root.quaternion.copy(_legQ);
     // ライジングは頭に寄ったカメラなので、脚が大きいと画面を埋めてしまう
