@@ -68,6 +68,8 @@ const route=process.argv[2]||'normal';
  }
  async function shootArena(id){
    await check(id=>STG.enc[id].state==='active','arena did not start',id,30000);
+   const dual=await ev(()=>player.arms.LEFT.kind===ARM.GUN&&!player.arms.LEFT.lost);
+   if(dual)await page.mouse.down({button:'left'});
    await page.mouse.down({button:'right'});
    try{
      const t0=Date.now();
@@ -81,16 +83,18 @@ const route=process.argv[2]||'normal';
          yaw=Math.atan2(-dx,-dz);pitch=Math.atan2(1.3-(playerPos.y+EYE),d);
          // Back up if a clear space exists. Real gun damage and enemy AI remain enabled.
          const bx=playerPos.x-dx/(d||1)*1.2,bz=playerPos.z-dz/(d||1)*1.2;
-         keys.KeyS=d<5&&stageWalkable(bx,bz,false);
-         keys.KeyW=d>15&&stageWalkable(playerPos.x+dx/d,playerPos.z+dz/d,false);
-         return {hp:player.hp,dist:d};
+         keys.KeyS=d<9&&stageWalkable(bx,bz,false);
+         keys.KeyW=d>17&&stageWalkable(playerPos.x+dx/d,playerPos.z+dz/d,false);
+         const rx=-dz/(d||1),rz=dx/(d||1),right=stageWalkable(playerPos.x+rx*1.2,playerPos.z+rz*1.2,false),left=stageWalkable(playerPos.x-rx*1.2,playerPos.z-rz*1.2,false);
+         keys.KeyD=d<12&&right;keys.KeyA=d<12&&!right&&left;
+         return {hp:player.hp,dist:d,dodge:d<3&&player.resource>=1&&player.dodgeT<=0&&en.state===E.WINDUP};
        },id);
        if(s.done)break;
        assert(!s.dead,'player died during '+id);
-       if(s.dist<2.2){await key('Space',100);}
+       if(s.dodge){await key('ShiftLeft',100);}
        await wait(100);
      }
-   }finally{await page.mouse.up({button:'right'});await ev(()=>{keys.KeyW=keys.KeyS=false;});}
+   }finally{await page.mouse.up({button:'right'});if(dual)await page.mouse.up({button:'left'});await ev(()=>{keys.KeyW=keys.KeyS=keys.KeyA=keys.KeyD=false;});}
    await check(id=>STG.enc[id].state==='cleared','combat not cleared '+id,id,15000);
  }
  try{
@@ -133,7 +137,7 @@ const route=process.argv[2]||'normal';
    await check(()=>STG.enc.rookieWave.state==='active'&&STG.enc.rookieWave.pending.length===0&&STG.enc.rookieWave.enemies.length>=4,'all four spawn');
    // Kick a red cylinder using the existing F action. No injected enemy damage in the test.
    if(await ev(()=>STG.L.rookie.objects.blast1.g.visible)){
-     await use('ガスボンベを蹴る',1400);
+     await walk(0,-51.5,0.35);await face(0,-53);await key('Space',1400);await check(()=>STG.prog.flags.blast1Gone,'first combat cylinder detonated');
    }
    if(!await ev(()=>STG.enc.rookieWave.state==='cleared'))await shootArena('rookieWave');
    await check(()=>STG.prog.done.fight,'fight completion');
@@ -144,7 +148,15 @@ const route=process.argv[2]||'normal';
    await walk(0,-100);await quiet();
    // Briefly examine the deliberately abundant supply before continuing.
    await face(-3,-100);await wait(1800);await face(3,-102);await wait(1800);
-   await walk(0,-120,0.35);await shootArena('rookieFinal');
+   // Use the supplied body through the real head/possession controls.
+   await walk(4,-101.5,0.35);await face(4,-103,0.8);
+   await page.keyboard.down('KeyQ');await check(()=>state===S.RISING,'rising');
+   await key('Space',250);await page.keyboard.up('KeyQ');
+   await check(()=>state===S.HEAD,'head mode');
+   await face(4,-103,0.8);
+   await check(()=>STG.pick&&STG.pick.corpse&&STG.pick.corpse.arms.LEFT.kind===ARM.GUN&&STG.pick.corpse.arms.RIGHT.kind===ARM.GUN,'supply body prompt');
+   await key('KeyF');await check(()=>state===S.HUMAN&&!possess&&player.arms.LEFT.kind===ARM.GUN&&player.arms.RIGHT.kind===ARM.GUN,'possess supply body');
+   await walk(0,-120,0.35);await key('KeyZ',350);await shootArena('rookieFinal');
    await check(()=>allMissionsDone(),'all missions done');
    await use('セーフルームへ戻る');
    await check(()=>STG.area==='safe'&&!STG.fade,'safe return');
