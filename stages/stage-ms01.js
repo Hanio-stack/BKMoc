@@ -64,15 +64,14 @@
       {x:0,y:3,z:-31,tone:'warm'},{x:8,y:3,z:-34,tone:'red'},
       {x:0,y:4,z:-56,tone:'red'},{x:0,y:4,z:-132,tone:'fire'}],
     corpses:[{x:3,z:-45,arms:['fist','gun']},{x:-4,z:-100,arms:['gun','gun'],skill:'heal'},
-      {x:4,z:-103,arms:['tentacle','fist'],skill:'asura'}],
+      {x:4,z:-103,arms:['gun','gun'],skill:'asura'}],
     arms:[{x:-3,z:-98,kind:'gun'},{x:-3,z:-100,kind:'gun'},{x:-3,z:-102,kind:'tentacle'},
       {x:3,z:-98,kind:'gun'},{x:3,z:-100,kind:'fist'},{x:3,z:-102,kind:'tentacle'}],
     encounters:[
       {id:'rookieWave',type:'arena',zone:[-12,12,-66,-42],trigger:[-11,11,-65,-45],cond:'done:keys',doors:['combatIn','combatOut'],
         waves:[[[0,-56,'fist','fist',0],[-2,-56,'fist','fist',0],[2,-56,'fist','gun',0],[-5,-59,'fist','fist',0]]]},
       {id:'rookieFinal',type:'arena',zone:[-14,14,-144,-114],trigger:[-12,12,-142,-117],doors:['finalIn','finalOut'],
-        cond:'done:transport',waves:[[[0,-132,'fist','gun',0,{strong:true}],[-6,-135,'gun','fist',0.2],[6,-136,'fist','fist',0.4]],
-          [[0,-138,'fist','fist',0,{strong:true}],[-8,-132,'gun','fist',0.5]]]}
+        cond:'done:transport',waves:[[[0,-132,'fist','fist',0,{strong:true}],[-6,-135,'fist','fist',0.2],[6,-136,'fist','fist',0.4]]]}
     ],
     missions:[{id:'keys',type:'rookie'},{id:'fight',type:'arena',enc:'rookieWave'},{id:'transport',type:'rookie'},
       {id:'final',type:'arena',enc:'rookieFinal'}],
