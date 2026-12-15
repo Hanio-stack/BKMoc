@@ -1,0 +1,61 @@
+name: MS-01 rookie trial walkthrough
+on:
+  push:
+    branches: [aim/ms01-rookie-trial]
+permissions:
+  contents: read
+jobs:
+  walkthrough:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [normal, intimidate, wall]
+    defaults:
+      run:
+        working-directory: tests/boss
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Syntax check
+        run: node --check ../../stages/stage-ms01.js && node --check record_ms01.js
+      - name: Play the complete stage and record it
+        run: node record_ms01.js ${{ matrix.route }}
+      - name: Encode native browser recording as MP4
+        if: always()
+        run: |
+          f=shots/ms01-${{ matrix.route }}
+          if [ -f "$f.webm" ]; then
+            ffmpeg -hide_banner -loglevel error -i "$f.webm" -c:v libx264 -pix_fmt yuv420p -crf 20 -movflags +faststart "$f.mp4"
+            ffprobe -v error -show_entries stream=avg_frame_rate:format=duration -of json "$f.mp4" > "$f.meta.json"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ms01-${{ matrix.route }}-walkthrough
+          path: |
+            tests/boss/shots/ms01-${{ matrix.route }}.mp4
+            tests/boss/shots/ms01-${{ matrix.route }}.meta.json
+          if-no-files-found: warn
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: tests/boss
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          for t in t_logic t_wrist t_bomb t_core t_reset t_stage t_stage12; do
+            node "$t.js" || exit 1
+          done
