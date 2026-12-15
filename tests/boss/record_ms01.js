@@ -72,7 +72,7 @@ const route=process.argv[2]||'normal';
    if(dual)await page.mouse.down({button:'left'});
    await page.mouse.down({button:'right'});
    try{
-     const t0=Date.now();
+     const t0=Date.now();let lastLog=0;
      while(Date.now()-t0<170000){
        const s=await ev(id=>{
          if(STG.enc[id].state==='cleared')return {done:true};
@@ -87,11 +87,14 @@ const route=process.argv[2]||'normal';
          keys.KeyW=d>17&&stageWalkable(playerPos.x+dx/d,playerPos.z+dz/d,false);
          const rx=-dz/(d||1),rz=dx/(d||1),right=stageWalkable(playerPos.x+rx*1.2,playerPos.z+rz*1.2,false),left=stageWalkable(playerPos.x-rx*1.2,playerPos.z-rz*1.2,false);
          keys.KeyD=d<12&&right;keys.KeyA=d<12&&!right&&left;
-         return {hp:player.hp,dist:d,dodge:d<3&&player.resource>=1&&player.dodgeT<=0&&en.state===E.WINDUP};
+         return {hp:player.hp,dist:d,dodge:d<3&&player.resource>=1&&player.dodgeT<=0&&en.state===E.WINDUP,arms:['LEFT','RIGHT'].map(side=>({side,kind:player.arms[side].kind,hp:player.arms[side].hp,lost:player.arms[side].lost,extra:asuraArms.filter(a=>a.side===side&&!a.st.lost).length})),enemies:STG.enc[id].enemies.filter(e=>e.state!==E.DEAD).map(e=>({hp:e.hp,state:e.state}))};
        },id);
        if(s.done)break;
        assert(!s.dead,'player died during '+id);
+       if(Date.now()-lastLog>5000){console.log('COMBAT',id,JSON.stringify(s));lastLog=Date.now();}
        if(s.dodge){await key('ShiftLeft',100);}
+       // A destroyed main arm no longer responds to held fire; click to fire remaining Asura arms.
+       for(const arm of s.arms||[]){if(!arm.lost||!arm.extra)continue;const button=arm.side==='LEFT'?'left':'right';await page.mouse.up({button});await page.mouse.down({button});}
        await wait(100);
      }
    }finally{await page.mouse.up({button:'right'});if(dual)await page.mouse.up({button:'left'});await ev(()=>{keys.KeyW=keys.KeyS=keys.KeyA=keys.KeyD=false;});}
@@ -141,6 +144,7 @@ const route=process.argv[2]||'normal';
    }
    if(!await ev(()=>STG.enc.rookieWave.state==='cleared'))await shootArena('rookieWave');
    await check(()=>STG.prog.done.fight,'fight completion');
+   await check(()=>!doorBlocks(STG.L.doors.combatOut),'first exit door finished opening');
    await quiet();
    await use('搬送装置を起動する');await quiet();
    await use('非常停止を解除する');
@@ -156,8 +160,9 @@ const route=process.argv[2]||'normal';
    await face(4,-103,0.8);
    await check(()=>STG.pick&&STG.pick.corpse&&STG.pick.corpse.arms.LEFT.kind===ARM.GUN&&STG.pick.corpse.arms.RIGHT.kind===ARM.GUN,'supply body prompt');
    await key('KeyF');await check(()=>state===S.HUMAN&&!possess&&player.arms.LEFT.kind===ARM.GUN&&player.arms.RIGHT.kind===ARM.GUN,'possess supply body');
-   await walk(0,-120,0.35);await key('KeyZ',350);await shootArena('rookieFinal');
+   await walk(0,-120,0.35);await key('KeyZ',650);await shootArena('rookieFinal');
    await check(()=>allMissionsDone(),'all missions done');
+   await check(()=>!doorBlocks(STG.L.doors.finalOut),'final exit door finished opening');
    await use('セーフルームへ戻る');
    await check(()=>STG.area==='safe'&&!STG.fade,'safe return');
    await quiet(120000);
