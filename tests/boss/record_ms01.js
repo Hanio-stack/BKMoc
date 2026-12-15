@@ -11,7 +11,7 @@ const route=process.argv[2]||'normal';
  const {page,ev,wait}=o;
  const video=page.video();
  const output=path.join(__dirname,'shots','ms01-'+route+'.webm');
- const check=async(fn,msg,arg,ms=45000)=>{if(!await o.waitFor(fn,ms,arg)){console.log('TIMEOUT',msg,await ev(()=>({area:STG.area,flags:STG.prog?.flags,done:STG.prog?.done,subtitle:document.getElementById('subtitle').textContent,subtitleT,queue:subtitleQueue.length,errors:[]})));throw Error(msg);}};
+ const check=async(fn,msg,arg,ms=45000)=>{if(!await o.waitFor(fn,ms,arg)){console.log('TIMEOUT',msg,await ev(()=>({area:STG.area,flags:STG.prog?.flags,done:STG.prog?.done,subtitle:document.getElementById('subtitle').textContent,subtitleT,queue:subtitleQueue.length,pos:STG.L?[playerPos.x-STG.L.ox,playerPos.z-STG.L.oz]:null,hp:player.hp,state,enc:STG.enc&&Object.fromEntries(Object.entries(STG.enc).map(([k,v])=>[k,{state:v.state,wave:v.wave,pending:v.pending.length,enemies:v.enemies.length}]))})));throw Error(msg);}};
  const key=async(k,ms=220)=>{await page.keyboard.press(k);await wait(ms);};
  // Plan on the actual stage collision map. Follow waypoints by W using real game movement.
  async function walk(tx,tz,radius=.6){
@@ -110,7 +110,7 @@ const route=process.argv[2]||'normal';
      await walk(8,-28.5);await face(8,-30);await key('Space',1200);
      await check(()=>STG.prog.flags.wallGone&&STG.prog.done.keys,'wall shortcut');
      await quiet();
-     await walk(8,-45.5);
+     await walk(8,-48,0.35);
    }else{
      await use('金庫を開けて管理室の鍵を取る');await quiet();
      await use('上から二段目を調べる');await quiet();
@@ -128,9 +128,9 @@ const route=process.argv[2]||'normal';
      for(const d of '2714')await key('Digit'+d,160);
      await key('Enter',900);
      await check(()=>STG.prog.done.keys&&STG.L.doors.pinGate.open,'pin gate');
-     await walk(0,-45.5);
+     await walk(0,-48,0.35);
    }
-   await check(()=>STG.enc.rookieWave.enemies.length===4,'all four spawn');
+   await check(()=>STG.enc.rookieWave.state==='active'&&STG.enc.rookieWave.pending.length===0&&STG.enc.rookieWave.enemies.length>=4,'all four spawn');
    // Kick a red cylinder using the existing F action. No injected enemy damage in the test.
    if(await ev(()=>STG.L.rookie.objects.blast1.g.visible)){
      await use('ガスボンベを蹴る',1400);
@@ -144,7 +144,7 @@ const route=process.argv[2]||'normal';
    await walk(0,-100);await quiet();
    // Briefly examine the deliberately abundant supply before continuing.
    await face(-3,-100);await wait(1800);await face(3,-102);await wait(1800);
-   await walk(0,-118);await shootArena('rookieFinal');
+   await walk(0,-120,0.35);await shootArena('rookieFinal');
    await check(()=>allMissionsDone(),'all missions done');
    await use('セーフルームへ戻る');
    await check(()=>STG.area==='safe'&&!STG.fade,'safe return');
