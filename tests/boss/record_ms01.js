@@ -55,7 +55,7 @@ const route=process.argv[2]||'normal';
  }
  async function face(x,z,y=1.3){const pos=await ev(([x,z,y])=>({x:STG.L.X(x),z:STG.L.Z(z),y}),[x,z,y]);await o.lookAt(pos);await wait(200);}
  async function use(label,delay=600){
-   const p=await ev(label=>{const c=stageCandidates().find(c=>c.label===label);return c?{x:c.pos.x-STG.L.ox,z:c.pos.z-STG.L.oz,y:c.pos.y,r:c.range}:null},label);
+   const p=await ev(label=>{const c=stageCandidates().filter(c=>c.label===label).sort((a,b)=>a.pos.distanceTo(playerPos)-b.pos.distanceTo(playerPos))[0];return c?{x:c.pos.x-STG.L.ox,z:c.pos.z-STG.L.oz,y:c.pos.y,r:c.range}:null},label);
    assert(p,'candidate absent: '+label);
    await walk(p.x,p.z,Math.min(1.65,p.r-.3));await face(p.x,p.z,p.y);
    await check(label=>STG.pick&&STG.pick.label===label,'prompt: '+label,label);
