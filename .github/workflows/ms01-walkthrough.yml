@@ -7,7 +7,7 @@ permissions:
 jobs:
   walkthrough:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -22,9 +22,17 @@ jobs:
           node-version: '22'
       - run: npm install --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
+      - name: Install FFmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
       - name: Syntax check
         run: node --check ../../stages/stage-ms01.js && node --check record_ms01.js
       - name: Play the complete stage and record it
+        env:
+          PW_DPR: '0.75'
         run: node record_ms01.js ${{ matrix.route }}
       - name: Encode native browser recording as MP4
         if: always()
@@ -39,6 +47,7 @@ jobs:
         with:
           name: ms01-${{ matrix.route }}-walkthrough
           path: |
+            tests/boss/shots/ms01-${{ matrix.route }}.webm
             tests/boss/shots/ms01-${{ matrix.route }}.mp4
             tests/boss/shots/ms01-${{ matrix.route }}.meta.json
           if-no-files-found: warn
