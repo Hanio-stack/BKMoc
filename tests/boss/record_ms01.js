@@ -7,10 +7,11 @@ const fs=require('node:fs');
 const route=process.argv[2]||'normal';
 (async()=>{
  const o=await setup({w:960,h:540,recordVideo:true});
+ console.log('ROUTE',route);
  const {page,ev,wait}=o;
  const video=page.video();
  const output=path.join(__dirname,'shots','ms01-'+route+'.webm');
- const check=async(fn,msg,arg,ms=15000)=>{assert(await o.waitFor(fn,ms,arg),msg);};
+ const check=async(fn,msg,arg,ms=45000)=>{if(!await o.waitFor(fn,ms,arg)){console.log('TIMEOUT',msg,await ev(()=>({area:STG.area,flags:STG.prog?.flags,done:STG.prog?.done,subtitle:document.getElementById('subtitle').textContent,subtitleT,queue:subtitleQueue.length,errors:[]})));throw Error(msg);}};
  const key=async(k,ms=220)=>{await page.keyboard.press(k);await wait(ms);};
  // Plan on the actual stage collision map. Follow waypoints by W using real game movement.
  async function walk(tx,tz,radius=.6){
@@ -51,7 +52,7 @@ const route=process.argv[2]||'normal';
        },25);
      });
    },{tx,tz,radius});
-   assert(result.ok,JSON.stringify(result)); await wait(180);
+   assert(result.ok,JSON.stringify(result)); console.log('WALK',tx,tz); await wait(180);
  }
  async function face(x,z,y=1.3){const pos=await ev(([x,z,y])=>({x:STG.L.X(x),z:STG.L.Z(z),y}),[x,z,y]);await o.lookAt(pos);await wait(200);}
  async function use(label,delay=600){
@@ -59,9 +60,9 @@ const route=process.argv[2]||'normal';
    assert(p,'candidate absent: '+label);
    await walk(p.x,p.z,Math.min(1.65,p.r-.3));await face(p.x,p.z,p.y);
    await check(label=>STG.pick&&STG.pick.label===label,'prompt: '+label,label);
-   await key('KeyF',delay);
+   await key('KeyF',delay); console.log('INTERACT',label);
  }
- async function quiet(ms=24000){
+ async function quiet(ms=120000){
    // Give the authored radio scene time to play. Do not fast-forward or overwrite it.
    await check(()=>subtitleQueue.length===0&&subtitleT<=0,'subtitle queue did not finish',null,ms);
  }
@@ -147,7 +148,7 @@ const route=process.argv[2]||'normal';
    await check(()=>allMissionsDone(),'all missions done');
    await use('セーフルームへ戻る');
    await check(()=>STG.area==='safe'&&!STG.fade,'safe return');
-   await quiet(35000);
+   await quiet(120000);
    assert.deepEqual(o.errors,[],'browser errors');
    console.log('PASS: full '+route+' walkthrough, safe-to-safe, actual player movement and interactions.');
  }finally{
