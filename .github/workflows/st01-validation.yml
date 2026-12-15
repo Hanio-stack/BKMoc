@@ -19,6 +19,14 @@ jobs:
           node-version: '22'
       - run: npm install --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
+      - name: Ensure FFmpeg is available before recording
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
       - name: Check syntax and ST-01 browser interactions
         run: |
           node --check ../../anecdote-st01.js
@@ -33,4 +41,4 @@ jobs:
         with:
           name: BK-ST01-60fps
           path: tests/boss/shots/BK_ST01_60fps.mp4
-          if-no-files-found: warn
+          if-no-files-found: error
