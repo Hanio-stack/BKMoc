@@ -30,10 +30,10 @@
       C('out',[-2,2,-153,-143]),R('exit',[-5,5,-161,-152],'試験終了')
     ],
     windows:[
-      {axis:'z',at:5,from:2,to:8,y0:0.9,y1:2.8,style:'glass'},
-      {axis:'z',at:5.6,from:2,to:8,y0:0.9,y1:2.8,style:'glass'},
-      {axis:'x',at:-35,from:-7,to:-2.5,y0:0.9,y1:2.8,style:'glass'},
-      {axis:'x',at:-35.6,from:-7,to:-2.5,y0:0.9,y1:2.8,style:'glass'}
+      {axis:'x',at:5,from:2,to:8,y0:0.9,y1:2.8,style:'glass'},
+      {axis:'x',at:5.6,from:2,to:8,y0:0.9,y1:2.8,style:'glass'},
+      {axis:'z',at:-35,from:-7,to:-2.5,y0:0.9,y1:2.8,style:'glass'},
+      {axis:'z',at:-35.6,from:-7,to:-2.5,y0:0.9,y1:2.8,style:'glass'}
     ],
     researchers:[{x:6.7,z:5,face:'w',pose:'clip',look:true},{x:8.1,z:6.1,face:'w',pose:'clip'},
       {x:-4,z:-37.0,face:'s',pose:'clip',look:true},{x:-5.0,z:-37.0,face:'s',pose:'clip'}],
