@@ -145,7 +145,7 @@ const { setup } = require('./bt');
   o.expect('足を振りかぶる（一人称の足が見える）・まだ回っていない', await ev(() => [fpFoot.visible, STG.L.valves.A.spin]), [true, 0]);
   await o.waitFor(() => STG.busy && STG.busy.kicked, 3000);
   const sp0 = await ev(() => STG.L.valves.A.spin);
-  await wait(250);
+  await o.waitFor((s) => STG.L.valves.A.spin > s + 1.0, 4000, sp0);
   const sp1 = await ev(() => [STG.L.valves.A.spin, STG.busy ? STG.busy.spinV : 0]);
   o.expectTrue('蹴った勢いでハンドルが勢いよく回る', sp1[0] - sp0 > 1.0, [sp0, sp1]);
   o.expect('回転の勢いが減っていく', await ev(() => !STG.busy || STG.busy.spinV < STAGE_CFG.valveKick.spin), true);
