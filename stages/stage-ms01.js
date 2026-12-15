@@ -14,10 +14,10 @@
     spaces:[
       R('entry',[-5,5,0,10],'試験受付'),
       {id:'obs1',type:'view',r:[5.6,10,1,9],h:3.5,tone:'cold'},
-      C('direct',[-2,2,-15,1]),C('detour',[1,9,-4,0]),C('detour2',[6,10,-13,-3]),C('detour3',[1,10,-16,-12]),
+      C('direct',[-2,2,-15,1]),R('crateAlcove',[1,5,-9,-5],'資材置き場',3),C('detour',[1,9,-4,0]),C('detour2',[6,10,-13,-3]),C('detour3',[1,10,-16,-12]),
       R('hub',[-11,11,-35,-14],'鍵管理区画'),
       C('west',[-17,-10,-21,-17]),R('safeRoom',[-27,-16,-27,-12],'金庫室'),
-      C('east',[10,17,-26,-22]),R('office',[16,27,-33,-15],'管理室'),
+      C('east',[10,17,-26,-22]),R('office',[16,27,-28,-15],'管理室'),
       C('storeWay',[-15,-10,-32,-28]),R('storage',[-25,-14,-43,-27],'保管室'),
       C('memoWay',[10,17,-33,-29]),R('memo',[16,25,-44,-31],'暗証番号保管室'),
       {id:'obs2',type:'view',r:[-7,-1,-41,-35.6],h:3.5,tone:'cold'},
@@ -30,10 +30,10 @@
       C('out',[-2,2,-153,-143]),R('exit',[-5,5,-161,-152],'試験終了')
     ],
     windows:[
-      {axis:'x',at:5,from:2,to:8,y0:0.9,y1:2.8,style:'glass'},
-      {axis:'x',at:5.6,from:2,to:8,y0:0.9,y1:2.8,style:'glass'},
-      {axis:'z',at:-35,from:-7,to:-2.5,y0:0.9,y1:2.8,style:'glass'},
-      {axis:'z',at:-35.6,from:-7,to:-2.5,y0:0.9,y1:2.8,style:'glass'}
+      {axis:'z',at:5,from:2,to:8,y0:0.9,y1:2.8,style:'glass'},
+      {axis:'z',at:5.6,from:2,to:8,y0:0.9,y1:2.8,style:'glass'},
+      {axis:'x',at:-35,from:-7,to:-2.5,y0:0.9,y1:2.8,style:'glass'},
+      {axis:'x',at:-35.6,from:-7,to:-2.5,y0:0.9,y1:2.8,style:'glass'}
     ],
     researchers:[{x:6.7,z:5,face:'w',pose:'clip',look:true},{x:8.1,z:6.1,face:'w',pose:'clip'},
       {x:-4,z:-37.0,face:'s',pose:'clip',look:true},{x:-5.0,z:-37.0,face:'s',pose:'clip'}],
@@ -41,7 +41,7 @@
       side('safeLock',-11,-21,-17),side('officeLock',11,-26,-22),side('storageLock',-11,-32,-28),
       side('memoLock',11,-33,-29),D('keyGate',-35,-2,2),D('pinGate',-39,-2,2),
       D('combatIn',-42,-2,2,{open:true}),D('combatOut',-66,-2,2),
-      D('transferGate',-87,5,8),D('finalIn',-114,-2,2,{open:true}),D('finalOut',-144,-2,2),
+      D('transferGate',-87,5,9),D('finalIn',-114,-2,2,{open:true}),D('finalOut',-144,-2,2),
       D('goal',-161,-2,2,{decor:true,style:'blast'})
     ],
     props:[
@@ -53,7 +53,7 @@
       {type:'desk',x:-6,z:-39,w:1.8,d:0.7,face:'s',papers:true,solid:false},
       {type:'machine',x:-24,z:-18,w:2,d:1.2,h:1.6,style:'cabinet',label:'金庫'},
       {type:'desk',x:22,z:-21,w:2.5,d:1,face:'s',papers:true,solid:true},
-      {type:'desk',x:22,z:-29,w:2.5,d:1,face:'n',solid:true},
+      {type:'desk',x:22,z:-26,w:2.5,d:1,face:'n',solid:true},
       {type:'shelf',x:-23,z:-38,w:3,d:0.8,h:2,face:'e',solid:true},
       {type:'desk',x:21,z:-40,w:2,d:0.8,face:'s',papers:true,solid:true},
       {type:'machine',x:-3,z:-80,w:3.5,d:2,h:1.5,style:'console',label:'搬送制御盤'},
@@ -68,7 +68,7 @@
     arms:[{x:-3,z:-98,kind:'gun'},{x:-3,z:-100,kind:'gun'},{x:-3,z:-102,kind:'tentacle'},
       {x:3,z:-98,kind:'gun'},{x:3,z:-100,kind:'fist'},{x:3,z:-102,kind:'tentacle'}],
     encounters:[
-      {id:'rookieWave',type:'arena',zone:[-12,12,-66,-42],trigger:[-11,11,-65,-45],doors:['combatIn','combatOut'],
+      {id:'rookieWave',type:'arena',zone:[-12,12,-66,-42],trigger:[-11,11,-65,-45],cond:'done:keys',doors:['combatIn','combatOut'],
         waves:[[[0,-56,'fist','fist',0],[-2,-56,'fist','fist',0],[2,-56,'fist','gun',0],[-5,-59,'fist','fist',0]]]},
       {id:'rookieFinal',type:'arena',zone:[-14,14,-144,-114],trigger:[-12,12,-142,-117],doors:['finalIn','finalOut'],
         cond:'done:transport',waves:[[[0,-132,'fist','gun',0,{strong:true}],[-6,-135,'gun','fist',0.2],[6,-136,'fist','fist',0.4]],
@@ -93,7 +93,7 @@
   function cylinder(){const g=new THREE.Group();const m=new THREE.Mesh(new THREE.CylinderGeometry(.25,.25,1.05,14),new THREE.MeshLambertMaterial({color:0x9a2722}));m.position.y=.55;g.add(m);const cap=new THREE.Mesh(new THREE.CylinderGeometry(.1,.12,.23,10),new THREE.MeshLambertMaterial({color:0x454444}));cap.position.y=1.17;g.add(cap);return g;}
   function obj(L,id,x,z,mesh,w,d){mesh.position.set(L.X(x),0,L.Z(z));L.group.add(mesh);return {id,x,z,g:mesh,w,d,vx:0,vz:0};}
   function solid(o){const x=o.g.position.x,z=o.g.position.z;return {x0:x-o.w/2,x1:x+o.w/2,z0:z-o.d/2,z1:z+o.d/2,rookie:o.id};}
-  function refresh(L){L.solids=L.solids.filter(o=>!o.rookie);for(const o of Object.values(L.rookie.objects))if(o.g.visible&&o.w)L.solids.push(solid(o));}
+  function refresh(L){L.solids=L.solids.filter(o=>!o.rookie);for(const o of Object.values(L.rookie.objects))if(o.g.visible&&o.w){if(o.id==='crate'){const moved=Math.abs(o.g.rotation.y)>1;o.w=moved?.95:3.15;o.d=moved?3.15:.95;}L.solids.push(solid(o));}}
   function keyMesh(color){const g=new THREE.Group();const ring=new THREE.Mesh(new THREE.TorusGeometry(.13,.035,6,16),new THREE.MeshLambertMaterial({color}));ring.position.y=1.12;g.add(ring);let b=box(.06,.3,.045,color);b.position.set(0,.9,0);g.add(b);b=box(.13,.06,.045,color);b.position.set(.05,.8,0);g.add(b);return g;}
   function buildExtras(L){
     if(L.rookie)return;
@@ -108,7 +108,7 @@
       blast2:obj(L,'blast2',-5,-57,cylinder(),.55,.55),
       blast3:obj(L,'blast3',5,-57,cylinder(),.55,.55)
     };
-    const items={start:[3.2,5],safe:[-23,-17],wrong1:[22,-19.7],wrong2:[22,-20.7],office:[22,-27.5],storage:[-22,-36],memoKey:[-3,-25],memo:[21,-38.7]};
+    const items={start:[3.2,5],safe:[-23,-17],wrong1:[22,-19.7],wrong2:[22,-20.7],office:[22,-24.9],storage:[-22,-36],memoKey:[-3,-25],memo:[21,-38.7]};
     const meshes={};
     for(const [id,[x,z]] of Object.entries(items)){
       if(id.startsWith('wrong'))continue;
@@ -125,7 +125,7 @@
   function syncExtras(){
     const L=STG.L;if(!L.rookie)return;
     for(const o of Object.values(L.rookie.objects)){
-      o.g.visible=!F()[o.id+'Gone'];o.g.position.set(L.X(o.x),0,L.Z(o.z));o.vx=o.vz=0;
+      o.g.visible=o.id==='crate'||!F()[o.id+'Gone'];o.g.position.set(L.X(o.id==='crate'&&F().crateGone?3.5:o.x),0,L.Z(o.z));o.g.rotation.y=o.id==='crate'&&F().crateGone?Math.PI/2:0;o.vx=o.vz=0;
     }
     for(const [id,m] of Object.entries(L.rookie.meshes))m.visible=!F()[id];
     L.rookie.cartT=F().transportStarted?3:0;L.rookie.cart.position.z=L.Z(-78+Math.min(3,L.rookie.cartT)*1.5);
@@ -156,7 +156,7 @@
     if(f.safe&&!f.office&&!f.keysBypass){
       if(!f.wrong1)add(22,-19.7,'上から二段目を調べる',()=>{mark('wrong1');lines(h('ないぞ'),n('……三段目でした'));});
       if(f.wrong1&&!f.wrong2)add(22,-20.7,'三段目を調べる',()=>{mark('wrong2');lines(n('あれ？'),n('少々お待ちください。……すみません、向かいの机です'));});
-      add(22,-27.5,'管理室の机から保管室の鍵を取る',()=>take('office','storageLock'));
+      add(22,-24.9,'管理室の机から保管室の鍵を取る',()=>take('office','storageLock'));
     }
     if(f.office&&!f.storage&&!f.keysBypass)add(-22,-36,'出口の鍵を取る',()=>{take('storage','keyGate');lines(n('次の扉は暗証番号式になっております。番号を記した用紙が保管室にございます'),h('あそこも鍵がかかってるぞ'),n('はい。そちらの鍵につきましては……'));});
     if(f.storage&&!f.memoKey&&!f.keysBypass&&!f.codeKnown)add(-3,-25,'メモ保管室の鍵を取る',()=>take('memoKey','memoLock'));
@@ -166,14 +166,14 @@
     if(P().done.fight&&!f.transportStarted)add(-3,-79,'搬送装置を起動する',()=>{mark('transportStarted');L.rookie.cartT=0;lines(n('そちらの搬送装置を起動していただきます'),n('あっ、逆だ'),h('何？'),n('いや、こちらの話です'),n('……おかしいなあ'),h('どうなってるんだ'),n('昨日は動いたんです'));});
     if(f.transportStarted&&!P().done.transport)add(6.5,-84,'非常停止を解除する',()=>{opened('transferGate');completeMission('transport');},2.6);
     for(const o of Object.values(L.rookie.objects)){
-      if(!o.g.visible||o.id==='wall')continue;
+      if(!o.g.visible||o.id==='wall'||(o.id==='crate'&&f.crateGone))continue;
       add(o.g.position.x-L.ox,o.g.position.z-L.oz,o.id==='crate'?'木箱を蹴りどかす':'ガスボンベを蹴る',()=>kickObj(o),2.15);
     }
     return out;
   };
   function kickObj(o){
     if(!o.g.visible)return;
-    if(o.id==='crate'){mark('crateGone');o.g.visible=false;refresh(STG.L);sfx('bonk');addShake(.3);lines(n('あっ……あれ、動かせるんですか'));return;}
+    if(o.id==='crate'){if(F().crateGone)return;mark('crateGone');o.g.position.x=STG.L.X(3.5);o.g.rotation.y=Math.PI/2;refresh(STG.L);sfx('bonk');addShake(.3);lines(n('あっ……あれ、動かせるんですか'));return;}
     const dx=o.g.position.x-playerPos.x,dz=o.g.position.z-playerPos.z,mag=Math.hypot(dx,dz)||1;
     o.vx=dx/mag*11;o.vz=dz/mag*11;
     // The shortcut cylinder is pushed into the marked weak partition by the normal forward kick.
@@ -197,14 +197,14 @@
   const baseUpdate=updateStage;updateStage=function(dt,rdt,wdt){
     baseUpdate(dt,rdt,wdt);if(!active()||STG.fade)return;
     const L=STG.L,r=L.rookie,f=F(),x=playerPos.x-L.ox,z=playerPos.z-L.oz;
-    if(z<-3&&!f.crateLine){mark('crateLine');lines(n('そちらの通路は現在、通行不能となっております。左手の通路から迂回してください'));}
+    if(z<-3&&!f.crateLine){mark('crateLine');sayQueue([n('そちらの通路は現在、通行不能となっております。右手の通路から迂回してください',3.3)]);}
     if(z<-95&&!f.supplyLine){mark('supplyLine');lines(h('随分と用意がいいな'),n('ええ。ご自由にお使いください'),h('この先、何かいるのか？'),n('いえ、それは申し上げられません'),h('そうかい'));}
-    if(r.slapT>0){r.slapT-=rdt;if(r.slapT<=0){const a=L.researchers[3],b=L.researchers[2];if(a&&b){a.g.rotation.y=-.6;b.head.rotation.z=.48;setTimeout(()=>{b.head.rotation.z=0;a.g.rotation.y=a.base;},450);}sfx('bonk');}}
+    if(r.slapT>0){r.slapT-=rdt;const a=L.researchers[3],b=L.researchers[2];if(a&&b){const arm=a.g.children[4];if(r.slapT<.65){const t=Math.max(0,r.slapT)/.65;arm.rotation.z=-Math.sin(t*Math.PI)*1.6;b.head.rotation.z=Math.sin(t*Math.PI)*.46;}if(r.slapT<=0){arm.rotation.z=0;b.head.rotation.z=0;sfx('bonk');}}}
     if(f.transportStarted&&r.cartT<3){r.cartT+=rdt; r.cart.position.z=L.Z(-78+Math.min(3,r.cartT)*1.5);if(r.cartT>=3){sfx('bonk');addShake(.5);}}
     const atk=player.attack;if(atk&&atk.type==='kick'&&atk!==lastKick&&atk.t>=atk.startup){
       lastKick=atk;camera.getWorldDirection(_sv1);const near=(p,range)=>{const dx=p.x-playerPos.x,dz=p.z-playerPos.z,d=Math.hypot(dx,dz);return d<range&&(dx*_sv1.x+dz*_sv1.z)/(d||1)>.48;};
       if(f.storage&&!f.codeKnown&&!f.keysBypass&&near(loc(-4,-34.9),2.2))intimidate();
-      else{const o=Object.values(r.objects).filter(o=>o.id!=='wall'&&o.g.visible&&near(o.g.position,2.4)).sort((a,b)=>a.g.position.distanceTo(playerPos)-b.g.position.distanceTo(playerPos))[0];if(o)kickObj(o);}
+      else{const o=Object.values(r.objects).filter(o=>o.id!=='wall'&&o.g.visible&&!(o.id==='crate'&&f.crateGone)&&near(o.g.position,2.4)).sort((a,b)=>a.g.position.distanceTo(playerPos)-b.g.position.distanceTo(playerPos))[0];if(o)kickObj(o);}
     }
     for(const o of Object.values(r.objects)){
       if(!o.g.visible||!(o.vx||o.vz))continue;
@@ -222,7 +222,7 @@
     if(!P().done.keys){
       if(!f.start)return at('金庫の鍵を受け取る',3.2,5);
       if(!f.safe)return at('金庫室で管理室の鍵を取る',-23,-17);
-      if(!f.office)return at('管理室で保管室の鍵を取る',22,-27.5);
+      if(!f.office)return at('管理室で保管室の鍵を取る',22,-24.9);
       if(!f.storage)return at('保管室で出口の鍵を取る',-22,-36);
       if(f.codeKnown)return at('暗証番号を入力する',1.3,-37.7);
       if(!f.memoKey)return at('暗証番号のメモを探す（保管室の鍵）',-3,-25);
