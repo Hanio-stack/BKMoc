@@ -18,6 +18,21 @@
 - `maps/README.md` と `docs/levellab/`（外部マップ作成ツール LevelLab の取り込み形式。後回しでよい）
 - `main.js` 冒頭のコメント（仕様の原文）
 
+## Talos Engine について（https://talosengine.ai/ ・2026-12-16 時点の公開情報）
+
+- Windows 10/11（64bit）で動くエディタ＋エンジン。**エンジン自身が MCP サーバーを持ち**、Claude Code・Codex・Cursor・Gemini CLI などがその MCP ツールで
+  シーン・スクリプト（TypeScript）・画面を作り、**内蔵のプレイテスター（critic.play）で目標まで遊び**、壊れた所だけ直す。各変更は差分で確認・取り消しできる。
+- **招待制のベータ**（無料。https://talosengine.ai/access/ から申し込み。招待されたら GitHub かメールのコードでサインイン）。
+- 書き出しは Windows / Linux（Web は WebGPU 向けのプレビュー）。
+- MCP サーバーは**自分の PC のエディタの中**で動く。クラウドの Claude Code セッションからは使えないので、Windows PC で Claude Code（または Cursor など）を開いて使う。
+
+### Talos で始める手順
+1. 招待を受けたら、Windows PC の Claude Code に https://talosengine.ai/start/ の「Paste this into your AI」の文面をそのまま貼る（ダウンロード・ハッシュ確認・インストール・サインイン・サンプルプロジェクトの作成・`--connect-ai` で AI の接続まで進む）。
+2. サンプルの代わりに新しいプロジェクトを作らせ、このフォルダ（`docs/talos/` 一式）と `stages/*.js` をプロジェクトに置く。
+3. Claude Code をそのプロジェクトのフォルダで起動し直し、`/mcp` で Talos Engine のサーバーがつながっていることを確かめる。
+4. 下の「使い方」に沿って、フェーズごとに指示する。各フェーズで次を付け加えると Talos の強みを使える：
+   > 「各ミッション・検証シナリオ（03_BUILD_PLAN.md）をシーンの目標として登録し、critic.play で目標まで遊んで、動かない操作・詰み・スクリプトのエラーが無いことを確かめてから報告して。手触りの数値は CONFIG にまとめ、エディタから変えられるようにして。」
+
 ## 使い方
 
 1. Talos に README → 01 → 02 → 付録 の順で読ませ、「数値とルールは変えない。見た目・音・演出・手触りは最大限上げる」と伝える。
