@@ -1,5 +1,7 @@
 # BKMoc 作業ルール
 
+作業開始時に [GAME.md](GAME.md) も必ず読む。ゲーム体験の判断基準・比較検証・引き渡しの試験運用を補足するガイドであり、本書の既存作業フローとマージ規則は引き続き適用する。
+
 BK Combat Flow Mock（three.js r128 を使った静的ページ）。`main` が GitHub Pages で公開される:
 https://hanio-stack.github.io/BKMoc/
 
