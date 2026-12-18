@@ -1,0 +1,29 @@
+name: ST-01 premerge regression
+on:
+  push:
+    branches: [aim/st01-premerge-check-20261218]
+permissions:
+  contents: read
+jobs:
+  regression:
+    name: ${{ matrix.test }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [t_st01, t_stage, t_stage12, t_upgrade, t_core, t_levellab, t_reg]
+    defaults:
+      run:
+        working-directory: tests/boss
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Syntax check
+        run: node --check ../../anecdote-st01.js
+      - name: Browser regression
+        run: node ${{ matrix.test }}.js
