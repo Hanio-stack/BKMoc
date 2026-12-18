@@ -1,0 +1,44 @@
+name: ST-01 browser validation and 60fps recording
+on:
+  push:
+    branches: [aim/st01-anecdote-20261215]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: tests/boss
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Ensure FFmpeg is available before recording
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
+      - name: Check syntax and ST-01 browser interactions
+        run: |
+          node --check ../../anecdote-st01.js
+          node t_st01.js
+      - name: Record actual game frames at 60 fps
+        run: |
+          BK_ST01_VIDEO=1 node t_st01.js
+          ffmpeg -hide_banner -loglevel error -framerate 60 -i shots/st01-frames/%05d.png -c:v libx264 -pix_fmt yuv420p -crf 18 -movflags +faststart shots/BK_ST01_60fps.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=avg_frame_rate,nb_frames,width,height -of json shots/BK_ST01_60fps.mp4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BK-ST01-60fps
+          path: tests/boss/shots/BK_ST01_60fps.mp4
+          if-no-files-found: error
