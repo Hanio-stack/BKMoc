@@ -1530,7 +1530,7 @@ resetCorpses();
 let severedParts = []; // { obj, key, vel:Vector3, phase, dropAt, spin } … 今は頭だけ
 let graftArms = [];    // 体へ吸着中の腕。実験では phase=queued/recover
 // 既定は従来仕様。URLに ?harvest=tentacle を付けた場合だけ実験を有効にする。
-const harvestLegacy = new URLSearchParams(window.location.search).get('harvest') !== 'tentacle';
+let harvestLegacy = new URLSearchParams(window.location.search).get('harvest') !== 'tentacle';
 let harvestRetracts = [];
 let harvestReturning = false;
 let projectiles = [];
@@ -1562,8 +1562,28 @@ const mouseHold = { LEFT: null, RIGHT: null };
 const gunHold = { LEFT: false, RIGHT: false };   // 銃腕の長押し
 const gunCool = { LEFT: 0, RIGHT: 0 };           // 次の弾までの残り(s)
 const locked = () => document.pointerLockElement === renderer.domElement;
+let bkFocusLost = false, bkPendingStart = null;
+function bkPaused() { return !locked() || document.hidden || bkFocusLost; }
+function bkClearHeldInputs() {
+  for (const k of Object.keys(keys)) keys[k] = false;
+  for (const side of ['LEFT','RIGHT']) { mouseHold[side] = null; gunHold[side] = false; }
+  punchBuffer = null;
+  upgSkillKey(false);
+  if (state === S.RISE_IN || state === S.RISING) exitRising();
+  if (tentHold) detachTentacle();
+}
+window.addEventListener('blur', () => { bkFocusLost = true; bkClearHeldInputs(); });
+window.addEventListener('focus', () => { bkFocusLost = false; clock.getDelta(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) bkClearHeldInputs(); else clock.getDelta();
+});
+renderer.domElement.addEventListener('webglcontextlost', e => {
+  e.preventDefault();bkFocusLost=true;bkClearHeldInputs();
+  if(window.BKBoot)BKBoot.fail('描画機能が停止しました。再試行してゲームを再起動してください。');
+});
 
 document.addEventListener('keydown', (e) => {
+  if (bkPaused()) return;
   keys[e.code] = true;
   if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();   // Tabはフォーカス移動を止める
   // Ctrl（ガード）を握ったまま押したキーをブラウザのショートカットにしない
@@ -1652,7 +1672,7 @@ document.addEventListener('keyup', (e) => {
 });
 
 document.addEventListener('mousedown', (e) => {
-  if (!locked() || manualOpen) return;
+  if (bkPaused() || manualOpen) return;
   if (upgBenchOpen()) { benchMouseDown(e); return; }   // アップグレード機械を操作中（bench.js）
   if (stageBlocksMouse()) return;      // 暗転・会話・バルブ操作中・搬送中は攻撃しない
   const side = e.button === 0 ? 'LEFT' : e.button === 2 ? 'RIGHT' : null;
@@ -1686,12 +1706,12 @@ document.addEventListener('mousedown', (e) => {
   // 頭モードの通常攻撃（改造パーツ「鉄の足」を付けているときだけ。upgrades.js）
   if (state === S.HEAD) { if (side === 'LEFT') upgHeadAttack(); return; }
   if (state !== S.HUMAN) return;
-  if (player.guard) return;          // ガード中は殴れない（構えを解けば出る）
+  if (player.guard) { showFeedback("BLOCKED "+side[0]); return; } // ガード中は殴れない（構えを解けば出る）
   const arm = player.arms[side];
   if (arm.lost) {
     // 本体の腕が無くても、阿修羅の追加の腕が残っていればそっちが殴る
     if (canCancelNow() && asuraTrigger(side)) return;
-    showFeedback('NO ARM', '#8b8f88', 22); return;
+    showFeedback('NO ARM '+side[0], '#8b8f88', 22); return;
   }
   if (arm.wrist) {
     // 手首アイテム：クリック1回で1回だけ攻撃する。パンチ・パージ・連射はない。
@@ -1713,6 +1733,7 @@ document.addEventListener('mousedown', (e) => {
 });
 
 document.addEventListener('mouseup', (e) => {
+  if (bkPaused()) return;
   if (upgBenchOpen()) { benchMouseUp(e); return; }
   const side = e.button === 0 ? 'LEFT' : e.button === 2 ? 'RIGHT' : null;
   if (!side) return;
@@ -1728,7 +1749,7 @@ document.addEventListener('mouseup', (e) => {
 });
 
 document.addEventListener('mousemove', (e) => {
-  if (!locked() || BOSS.camLock || manualOpen) return;   // ジャンプスケア／操作説明中は視点を奪う
+  if (bkPaused() || BOSS.camLock || manualOpen) return;   // ジャンプスケア／操作説明中は視点を奪う
   if (upgBenchOpen()) { benchMouseMove(e); return; }      // アップグレード機械：視点は動かさず、画面のカーソルを動かす
   if (stageBlocksLook()) return;                          // 会話中・バルブを回している間も
   yaw -= e.movementX * CONFIG.mouseSensitivity;
@@ -1748,7 +1769,9 @@ const LOCK_KEYS = [
   'KeyB', 'KeyV', 'KeyZ', 'KeyX', 'KeyC', 'KeyH', 'Tab', 'Space',
   'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9',
 ];
-startOverlay.addEventListener('click', () => {
+startOverlay.addEventListener('click', e => {
+  if (window.BKBoot && !BKBoot.ready) return;
+  bkPendingStart = e.target.closest('[data-bk-start]')?.dataset.bkStart || 'resume';
   audioUnlock();      // 効果音（ブラウザはユーザー操作のあとでないと音を出せない）
   const root = document.documentElement;
   if (!document.fullscreenElement && root.requestFullscreen) {
@@ -1758,11 +1781,33 @@ startOverlay.addEventListener('click', () => {
       }
     }).catch(() => {});   // 全画面を断られても普通に遊べる（Ctrl+W だけ確認ダイアログで守る）
   }
-  renderer.domElement.requestPointerLock();
+  try {
+    const result = renderer.domElement.requestPointerLock();
+    if (result && result.catch) result.catch(() => { bkPendingStart=null; window.BKBoot?.warning('マウスロックに失敗しました。もう一度クリックしてください。'); });
+  } catch (_) { bkPendingStart=null; window.BKBoot?.warning('マウスロックに失敗しました。もう一度クリックしてください。'); }
+});
+document.addEventListener('pointerlockerror', () => {
+  bkPendingStart=null;window.BKBoot?.warning('マウスロックに失敗しました。もう一度クリックしてください。');
 });
 document.addEventListener('pointerlockchange', () => {
   startOverlay.classList.toggle('hidden', locked());
-  if (!locked() && manualOpen) closeManual();
+  if (!locked()) {
+    bkClearHeldInputs();
+    if (manualOpen) closeManual();
+    return;
+  }
+  bkFocusLost=false; clock.getDelta();
+  const route = bkPendingStart; bkPendingStart=null;
+  if (!route || route==='resume') return;
+  if (route==='safe') stageGoSafe(false);
+  else if (route==='hub') resetAll();
+  else if (route==='lab') startLab();
+  else if (route==='boss') warpToBoss();
+  else if (route==='demo') startDemo();
+  else if (route==='manual') { resetAll(); openManual(); }
+  else if (route==='compare-legacy'||route==='compare-tentacle') {
+    if(window.BKQuality) BKQuality.startComparison(route==='compare-legacy'?'legacy':'tentacle'); else startLab();
+  }
 });
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -1974,7 +2019,7 @@ function updateSubtitle(rdt) {
 // 状況を文字で伝えるポップアップ（RISING / NEW BODY / BODY BURST など）は出さない方針。
 // 指示のない文字は画面に出さない（ローカライズの手間を増やさない）。
 // 呼び出し側はそのまま残してあるので、デバッグで見たいときはここに表示処理を戻す
-function showFeedback() {}
+function showFeedback(kind) { window.BKQuality?.feedback(kind); }
 let flashTimer = 0, flashPower = 0;
 function doFlash(power, color) {
   flashPower = power; flashTimer = 0.18;
@@ -2043,6 +2088,7 @@ function cancelCurrentAction() {
 let punchBuffer = null;      // { side, t }
 
 function startPunch(side) {
+  window.BKQuality?.armUse(side);
   cancelCurrentAction();
   if (player.arms[side].kind === ARM.TENTACLE) {
     // 触手の薙ぎ払い。1段目は片側へ、2段目は反対側へ。
@@ -2272,6 +2318,7 @@ function canShoot(side) {
 
 function tryShoot(side) {
   if (!canShoot(side)) return;
+  window.BKQuality?.armUse(side);
   gunCool[side] = CONFIG.gunInterval;
   const eye = new THREE.Vector3(playerPos.x, playerPos.y + EYE - 0.15, playerPos.z);
   const fwd = new THREE.Vector3(
@@ -3338,15 +3385,15 @@ function updateHeadMode(dt) {
    headBleedTick(0.25s) ごとに 2.5 ずつ減り、敵の攻撃はそこに上乗せされる。
    → 何も食らわなければちょうど10秒、殴られればそのぶん早い。          */
 function updateHeadBleed(dt) {
-  if (player.hp <= 0) { killPlayerHead(); return; }   // 敵の攻撃や爆発で0になった場合
+  if (player.hp <= 0) { killPlayerHead("出血"); return; }   // 敵の攻撃や爆発で0になった場合
   // 血液凝固ガスの中（セーフルーム・ステージの一部）では出血が止まる
   if (stageBleedPaused()) { headBleedT = 0; lastBleedPos.set(playerPos.x, 0, playerPos.z); return; }
 
   // 出血の量はチップ・パーツの倍率を掛ける（凝固促進・鉄の足。upgrades.js）
   const perTick = CONFIG.playerMaxHp / (CONFIG.headBleedDuration / CONFIG.headBleedTick) * upgBleedMul();
   headBleedT += dt;
-  while (headBleedT >= CONFIG.headBleedTick) {
-    headBleedT -= CONFIG.headBleedTick;
+  while (headBleedT + 1e-9 >= CONFIG.headBleedTick) {
+    headBleedT = Math.max(0,headBleedT-CONFIG.headBleedTick);
     player.hp = Math.max(0, player.hp - perTick);
     // 滴り。止まっているときは1秒に1滴だけ（同じ場所に重ねても情報が増えず、
     // bloodDecalMax を食って肝心の軌跡を押し出してしまう）
@@ -3355,7 +3402,7 @@ function updateHeadBleed(dt) {
     if (!still || bleedTicks % 4 === 0) {
       spawnBloodDecal(playerPos.x, playerPos.z, 0.09 + Math.random() * 0.05, 0.45);
     }
-    if (player.hp <= 0) { killPlayerHead(); return; }
+    if (player.hp <= 0) { killPlayerHead("出血"); return; }
   }
 
   // 移動した軌跡。HPが減るほど間隔が詰まり、跡が濃く大きくなる
@@ -3371,7 +3418,8 @@ function updateHeadBleed(dt) {
 }
 
 // 頭モードでHPが0になった＝そこで終わり。乗っ取りも移動もできない
-function killPlayerHead() {
+function killPlayerHead(reason="頭部への損傷") {
+  window.BKQuality?.setDeathReason(reason);
   if (headDead) return;
   headDead = true;
   player.hp = 0;
@@ -4256,6 +4304,7 @@ function tentStabWorld(h, out) {
 }
 
 function startTentacleHold(side) {
+  window.BKQuality?.armUse(side);
   // 戻りかけの触手は上書きして出し直せる（押し直しが死なないように）
   if (tentHold) { if (tentHold.phase !== 'retract') return false; tentHold = null; }
   if (!canCancelNow()) return false;
@@ -6101,6 +6150,7 @@ function equipWrist(side, id) {
 
 // 手首アイテムの攻撃（クリック1回＝1回）。長押しでも1回しか出ない
 function useWrist(side) {
+  window.BKQuality?.armUse(side);
   const arm = player.arms[side];
   const def = wristDefOf(arm);
   if (!def) return false;
@@ -9075,6 +9125,7 @@ function updateLab() {
 
 /* ---------- リセット ---------- */
 function resetAll() {
+  window.BKQuality?.endComparison();
   stageStop();         // セーフルーム／ステージの敵・死体・腕を片付けて建物を下げる
   demoStop();          // デモの敵を消してから。enemies の並びを ENEMY_SPOTS に戻す
   labStop();           // 検証室の敵も同じ理由で先に消す
@@ -10281,6 +10332,9 @@ function updateNeckCamera(t) {
 function animate() {
   requestAnimationFrame(animate);
   const rdt = Math.min(clock.getDelta(), 0.05);
+  // Pause the entire simulation, including world/real-time timers, while focus/lock is lost.
+  // clock.getDelta is still consumed above; unused elapsed time is never replayed on resume.
+  if (bkPaused()) return;
 
   let dt = rdt;
   if (hitstop > 0) { hitstop -= rdt; dt = 0; }
@@ -10841,6 +10895,7 @@ function animate() {
 
 
   updatePlayerHud();
+  window.BKQuality?.update(rdt);
   updateSubtitle(rdt);
   updateObjectiveHud();
 
