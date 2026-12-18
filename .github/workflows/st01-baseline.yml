@@ -1,0 +1,27 @@
+name: ST-01 baseline comparison
+on:
+  push:
+    branches: [aim/st01-baseline-check-20261218]
+permissions:
+  contents: read
+jobs:
+  regression:
+    name: ${{ matrix.test }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [t_stage, t_stage12, t_upgrade, t_levellab]
+    defaults:
+      run:
+        working-directory: tests/boss
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Browser baseline
+        run: node ${{ matrix.test }}.js
