@@ -1,0 +1,29 @@
+name: ST-01 recheck and stage interoperability
+on:
+  push:
+    branches: [aim/st01-recheck-20261218]
+permissions:
+  contents: read
+jobs:
+  regression:
+    name: ${{ matrix.test }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [t_stage, t_st01_interop]
+    env:
+      PW_DPR: '0.5'
+    defaults:
+      run:
+        working-directory: tests/boss
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Browser recheck
+        run: node ${{ matrix.test }}.js
