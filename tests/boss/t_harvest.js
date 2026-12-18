@@ -13,6 +13,7 @@ const { setup } = require('./bt');
   });
   await o.faceBoss(3.7);await o.rise();
   await o.tagTarget('LEFT','harvestL');o.expect('左の腕を照準',await o.aimAtEl('#harvestL'),true);
+  o.expect('注視した腕だけ種類と耐久を表示',await ev(()=>{const el=document.getElementById('bkArmInfo');return !el.hidden&&el.textContent.includes('銃腕')&&el.textContent.includes('状態：良');}),true);
   await o.click('left');
   o.expect('頭上まで浮上',await o.waitFor(()=>graftArms.length===1&&graftArms[0].obj.position.y-graftArms[0].from.y>1.1,3000),true);
   await ev(()=>{graftArms[0].el.id='floatGun';});

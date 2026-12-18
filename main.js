@@ -2437,6 +2437,7 @@ function doPurge(side) {
   if (arm.purged || arm.lost || arm.kind === ARM.GUN) return false;  // 銃腕は撃てない
   if (arm.wrist) return false;          // 手首アイテムの付いた腕（パージ済みなので本来ここへは来ない）
   cancelCurrentAction();
+  window.BKQuality?.armUse(side);
   player.arms[side].purged = true;
 
   const eye = new THREE.Vector3(playerPos.x, playerPos.y + EYE - 0.15, playerPos.z);
@@ -4304,13 +4305,13 @@ function tentStabWorld(h, out) {
 }
 
 function startTentacleHold(side) {
-  window.BKQuality?.armUse(side);
   // 戻りかけの触手は上書きして出し直せる（押し直しが死なないように）
   if (tentHold) { if (tentHold.phase !== 'retract') return false; tentHold = null; }
   if (!canCancelNow()) return false;
   const arm = player.arms[side];
   if (arm.lost || arm.kind !== ARM.TENTACLE) return false;
   cancelCurrentAction();
+  window.BKQuality?.armUse(side);
   tentHold = { side, phase: 'extend', len: 0.35, enemy: null,
                dist: 0, held: 0, anchor: null, stabLocal: null };
   showFeedback('REACH', '#d08fa0', 24);

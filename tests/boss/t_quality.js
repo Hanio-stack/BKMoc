@@ -12,6 +12,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
  }
  const check=async(name,fn,expected)=>{assert.deepEqual(await ev(fn),expected,name);console.log('OK '+name);};
  const turn=async(x,y)=>ev(([x,y])=>document.dispatchEvent(new MouseEvent('mousemove',{movementX:x,movementY:y,bubbles:true})),[x,y]);
+ async function walkTo(x,z){
+   for(let i=0;i<200;i++){
+     const p=await ev(([x,z])=>{const dx=STG.L.X(x)-playerPos.x,dz=STG.L.Z(z)-playerPos.z;let a=Math.atan2(-dx,-dz)-yaw;while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return [Math.hypot(dx,dz),a];},[x,z]);
+     if(p[0]<.32){await page.keyboard.up('KeyW');return;}
+     if(Math.abs(p[1])>.015)await turn(-p[1]/.0022,0);
+     if(i===0)await page.keyboard.down('KeyW');
+     await frames(1);
+   }
+   await page.keyboard.up('KeyW');throw Error('ordinary walking route blocked to '+x+','+z);
+ }
  const press=k=>page.keyboard.press(k);
  const unlock=()=>ev(()=>document.exitPointerLock());
  const click=async()=>{await page.mouse.down({button:'left'});await page.mouse.up({button:'left'});};
@@ -40,6 +50,19 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await check('resume does not move',()=>playerPos.toArray(),before[1]);
   await ev(()=>window.dispatchEvent(new Event('blur')));const b=await ev(()=>worldTime);await frames(10);assert.equal(await ev(()=>worldTime),b,'blur freezes');
   await ev(()=>window.dispatchEvent(new Event('focus')));await frames(5);
+  await walkTo(0,0);await walkTo(-5.05,0);await frames(3);
+  await check('walk to receptionist without teleport',()=>STG.pick?.label,'会話する');
+  await press('KeyF');await frames(capture?40:3);await press('KeyF');await frames(5);
+  await check('select stage through receptionist',()=>STG.selected,'1-1');
+  await walkTo(0,0);await walkTo(0,-4.65);await frames(4);
+  await check('reach stage door by normal movement',()=>STG.pick?.label,'試験区画へ進む');
+  await press('KeyF');await frames(110);
+  await check('enter stage 1-1 from startup',()=>STG.area,'1-1');
+  // Supplemental death setup: force HP to zero but run real checkpoint flow.
+  await ev(()=>{player.hp=0;});await frames(10);
+  await check('death reason displayed',()=>document.getElementById('bkCheckpointNotice').textContent.startsWith('死亡：'),true);
+  await frames(180);
+  await check('checkpoint restored',()=>player.hp>0&&document.getElementById('bkCheckpointNotice').textContent.startsWith('チェックポイントに復帰'),true);
   await unlock();await page.click('[data-bk-start=compare-legacy]');await frames(8);
   const scenario=await ev(()=>({arms:Object.values(player.arms).map(x=>x.kind),en:LAB.enemies.map(e=>[e.group.position.x,e.group.position.z])}));
   await check('legacy comparison default',()=>[harvestLegacy,BKQuality.comparison().mode],[true,'legacy']);
@@ -47,9 +70,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await unlock();await page.click('[data-bk-start=compare-tentacle]');await frames(8);
   await check('experimental selection and identical initial setup',()=>[harvestLegacy,BKQuality.comparison().mode],[false,'tentacle']);
   assert.deepEqual(await ev(()=>({arms:Object.values(player.arms).map(x=>x.kind),en:LAB.enemies.map(e=>[e.group.position.x,e.group.position.z])})),scenario);
-  await frames(capture?55:1);await press('KeyG');await frames(6);
+  await frames(capture?55:1);
+  await unlock();await page.selectOption('#bkComparisonParam','hitstopNormal');await page.click('[data-bk-start=compare-tentacle]');await frames(4);
+  await check('parameter B changes one value, not recovery mode',()=>[harvestLegacy,Math.round(CONFIG.hitstopNormal*1000)],[true,91]);
+  await press('KeyG');await frames(6);
   await check('exit restores legacy default',()=>[harvestLegacy,BKQuality.comparison()],[true,null]);
   // Normal controls: arm swap, rising, head detachment, gas.
+  await ev(()=>damageArm('LEFT',999));await frames(3);await click();
+  await check('missing arm warning on correct side',()=>hudCircle.LEFT.el.classList.contains('bk-warn'),true);
+  await frames(capture?35:2);
   await press('Digit2');await frames(8);await click();await frames(capture?25:3);
   await press('KeyH');await frames(100);await page.keyboard.down('KeyQ');await frames(65);
   await press('Space');await page.keyboard.up('KeyQ');await frames(65);
