@@ -1,0 +1,23 @@
+name: ST-01 upgrade timing recheck
+on:
+  push:
+    branches: [aim/st01-upgrade-recheck-20261218]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PW_DPR: '0.5'
+    defaults:
+      run:
+        working-directory: tests/boss
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: node t_upgrade.js
