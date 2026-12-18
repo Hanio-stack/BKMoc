@@ -28,7 +28,6 @@
   const who=ui.querySelector('#st01-who'), caption=ui.querySelector('#st01-line'), hint=ui.querySelector('#st01-hint');
   const cut = new THREE.PerspectiveCamera(46,1,0.05,60);
   const data = {mode:'idle',line:0,elapsed:0,time:0,level:null,rig:null,done:false,shot:'A'};
-  let voice = false, pendingRelock=false, swallowUp=false;
   let ac=null;
   const v=(x,y,z)=>new THREE.Vector3(x,y,z);
   const mat=c=>new THREE.MeshLambertMaterial({color:c});
@@ -105,12 +104,6 @@
   stageBlocksMouse=()=>data.mode!=='idle'||oldMouse();
   stageBlocksLook=()=>data.mode!=='idle'||oldLook();
   function clearInputs(){for(const k of Object.keys(keys))keys[k]=false;for(const s of ['LEFT','RIGHT']){mouseHold[s]=null;gunHold[s]=false;}}
-  function cancelVoice(){if(voice && window.speechSynthesis)window.speechSynthesis.cancel();}
-  function sayLine(){
-    const [speaker,line]=LINES[data.line];data.shot=speaker;data.elapsed=0;who.textContent='研究員'+speaker;caption.textContent=line;hint.textContent='左クリック：次へ　　Esc：中断';
-    cancelVoice();
-    if(voice&&window.speechSynthesis){const u=new SpeechSynthesisUtterance(line);u.lang='ja-JP';u.rate=.94;u.pitch=speaker==='A'?1.03:.84;const voices=window.speechSynthesis.getVoices().filter(v=>v.lang.startsWith('ja'));if(voices.length)u.voice=voices[speaker==='A'?0:Math.min(1,voices.length-1)];window.speechSynthesis.speak(u);}
-  }
   function startAudio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume().catch(()=>{});}catch(_){}}
   function noise(duration,volume,low){
     if(!ac||ac.state!=='running')return;
@@ -118,36 +111,19 @@
     for(let i=0;i<a.length;i++)a[i]=(Math.random()*2-1)*Math.exp(-i/a.length*5);
     const source=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain();source.buffer=b;filter.type='bandpass';filter.frequency.value=low;filter.Q.value=.8;gain.gain.value=volume;source.connect(filter).connect(gain).connect(ac.destination);source.start();
   }
-  function begin(){
-    if(data.mode!=='idle'||data.done||STG.area!=='safe'||!STG.L||upgBenchOpen())return;
-    data.level=STG.L;data.rig=build(STG.L);data.mode='talk';data.line=0;data.rig.shutter.position.y=data.rig.open;clearInputs();startAudio();
-    document.body.classList.add('st01-active');ui.classList.add('on');stageUi.prompt.classList.add('hidden');sayLine();
-  }
-  function end(completed){
-    cancelVoice();clearInputs();data.mode='idle';data.line=0;data.elapsed=0;data.done=completed;
-    if(data.rig)data.rig.shutter.position.y=completed?data.rig.closed:data.rig.open;
-    ui.classList.remove('on');document.body.classList.remove('st01-active');
-    if(!completed && data.rig)for(const a of data.rig.actors){a.head.rotation.set(0,0,0);a.g.rotation.y=Math.PI;}
-  }
-  function next(){
-    if(data.mode!=='talk')return;
-    if(data.line<LINES.length-1){data.line++;sayLine();}
-    else{cancelVoice();data.mode='look';data.elapsed=0;who.textContent='';caption.textContent='';hint.textContent='Esc：中断';}
-  }
-  document.addEventListener('keydown',e=>{
-    if(data.mode!=='idle'){e.preventDefault();e.stopImmediatePropagation();if(e.code==='Escape')end(false);return;}
-    if(e.code==='KeyF'&&!e.repeat&&!locked()&&STG.area==='safe'&&!data.done&&STG.L&&Math.hypot(playerPos.x-STG.L.X(0),playerPos.z-STG.L.Z(6.85))<=2.8){
-      // Escape may release the browser's pointer lock. F attempts to re-lock from the user's gesture.
-      if(!STG.pick||STG.pick.label!=='聞く')return;
-      e.preventDefault();e.stopImmediatePropagation();pendingRelock=true;
-      try{const p=renderer.domElement.requestPointerLock();if(p&&p.catch)p.catch(()=>{pendingRelock=false;});}catch(_){pendingRelock=false;}
+  const controller=BKDialogue.create({data,lines:LINES,ui,who,caption,hint,
+    speaker:s=>'研究員'+s,pitch:s=>s==='A'?1.03:.84,voiceIndex:(s,n)=>s==='A'?0:Math.min(1,n-1),activeClass:'st01-active',
+    clearInputs,locked,hidePrompt:()=>stageUi.prompt.classList.add('hidden'),
+    canBegin:()=>STG.area==='safe'&&!!STG.L&&!upgBenchOpen(),
+    canRelock:()=>STG.area==='safe'&&!data.done&&STG.L&&Math.hypot(playerPos.x-STG.L.X(0),playerPos.z-STG.L.Z(6.85))<=2.8&&STG.pick?.label==='聞く',
+    relock:()=>renderer.domElement.requestPointerLock(),
+    prepare:()=>{data.level=STG.L;data.rig=build(STG.L);data.rig.shutter.position.y=data.rig.open;startAudio();},
+    finish:completed=>{
+      if(data.rig)data.rig.shutter.position.y=completed?data.rig.closed:data.rig.open;
+      if(!completed&&data.rig)for(const a of data.rig.actors){a.head.rotation.set(0,0,0);a.g.rotation.y=Math.PI;}
     }
-  },true);
-  document.addEventListener('mousedown',e=>{if(data.mode==='idle')return;e.preventDefault();e.stopImmediatePropagation();if(e.button===0){swallowUp=true;next();}},true);
-  document.addEventListener('mouseup',e=>{if(data.mode!=='idle'||swallowUp){e.preventDefault();e.stopImmediatePropagation();swallowUp=false;}},true);
-  document.addEventListener('pointerlockchange',()=>{if(!locked()){pendingRelock=false;if(data.mode!=='idle')end(false);}else if(pendingRelock){pendingRelock=false;begin();}});
-  document.addEventListener('pointerlockerror',()=>{pendingRelock=false;});
-  window.addEventListener('blur',()=>{if(data.mode!=='idle')end(false);});
+  });
+  const begin=controller.begin,end=controller.end;
   const oldStop=stageStop;
   stageStop=function(){if(data.mode!=='idle')end(false);if(data.rig)data.rig.shutter.position.y=data.rig.open;data.done=false;data.rig=null;data.level=null;return oldStop();};
   function animateActors(rig,dt){
@@ -202,6 +178,6 @@
     try{return render(sc,cut);}finally{hidden.forEach((o,i)=>o.visible=vis[i]);}
   };
   // Optional speech synthesis; subtitles always work, including browsers without Japanese voices.
-  window.BKST01={snapshot:()=>({mode:data.mode,line:data.line,done:data.done,shot:data.shot,shutter:data.rig?data.rig.shutter.position.y:null}),setVoice:on=>{voice=!!on;},lines:LINES.map(x=>x.slice())};
-  if(new URLSearchParams(location.search).get('st01voice')==='1')voice=true;
+  window.BKST01={snapshot:()=>({mode:data.mode,line:data.line,done:data.done,shot:data.shot,shutter:data.rig?data.rig.shutter.position.y:null}),setVoice:controller.setVoice,lines:LINES.map(x=>x.slice())};
+  if(new URLSearchParams(location.search).get('st01voice')==='1')controller.setVoice(true);
 })();

@@ -1,0 +1,71 @@
+name: BKMoc quality regression and 60fps recording
+on:
+  push:
+    branches: [aim/bk-quality-20261218]
+  pull_request:
+    paths-ignore: ['**/*.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - "t_quality"
+          - "t_st01 t_harvest"
+          - "t_logic t_core t_rise t_equip t_reset"
+          - "t_wrist t_bomb t_down t_eat t_asura t_reg"
+          - "t_stage t_stage12 t_levellab"
+          - "t_upgrade"
+    env:
+      PW_DPR: '0.5'
+    defaults:
+      run:
+        working-directory: tests/boss
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Syntax check
+        run: |
+          for f in ../../*.js *.js; do node --check "$f"; done
+      - name: Browser regression
+        run: |
+          for t in ${{ matrix.suite }}; do
+            node "$t.js" || exit 1
+          done
+  recording:
+    needs: regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: tests/boss
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Record actual 60 Hz simulation frames
+        run: |
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          BK_QUALITY_VIDEO=1 node t_quality.js
+          ffmpeg -hide_banner -loglevel error -framerate 60 -i shots/quality-frames/%05d.png -c:v libx264 -pix_fmt yuv420p -crf 18 -movflags +faststart shots/BK_Quality_60fps.mp4
+          ffprobe -v error -show_entries stream=avg_frame_rate,nb_frames,width,height -of json shots/BK_Quality_60fps.mp4 | tee shots/video-info.json
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of csv=p=0 shots/BK_Quality_60fps.mp4)" = '60/1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BK-Quality-60fps
+          path: |
+            tests/boss/shots/BK_Quality_60fps.mp4
+            tests/boss/shots/video-info.json
+          if-no-files-found: error

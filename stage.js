@@ -2235,6 +2235,7 @@ function completeMission(id) {
   const P = STG.prog;
   if (P.done[id]) return;
   P.done[id] = true;
+  window.BKQuality?.event("mission",id);
   doFlash(0.35, '#9ce8ff');
   addShake(0.3);
   sfx('lock');
@@ -2502,16 +2503,16 @@ function findTaggedArm(tag) {
    しばらく続いたら、近くの支給口に足りない本数だけ置く。数えるのは自分の腕・床の腕・乗り移れる死体の腕
    （ベルトの上の死体は数えない）。閉じたアリーナの中では、アリーナの中にある物だけを数え、中の支給口に置く。
    2本を超えては増えないので、壊すたびに無制限に増えることはない */
-function supplyFistCount(zone) {
+function supplyFistCount(zone, reachable=()=>true) {
   const inZ = (x, z) => !zone || (x >= zone.x0 && x <= zone.x1 && z >= zone.z0 && z <= zone.z1);
   const ok = (a) => a && !a.lost && a.kind === ARM.FIST && !a.purged && !a.tag;
   let n = 0;
   if (state !== S.HEAD) for (const s of ['LEFT', 'RIGHT']) if (ok(player.arms[s])) n++;   // 頭だけのときは捨てた体（死体）の側で数える
-  for (const p of severedParts) if (p.phase === 'grounded' && ok(p.armState) && inZ(p.obj.position.x, p.obj.position.z)) n++;
-  for (const g of graftArms) if (ok(g.armState)) n++;
+  for (const p of severedParts) if (p.phase === 'grounded' && ok(p.armState) && inZ(p.obj.position.x, p.obj.position.z) && reachable(p.obj.position)) n++;
+  for (const g of graftArms) if (ok(g.armState) && inZ(g.obj.position.x,g.obj.position.z) && reachable(g.obj.position)) n++;
   for (const c of corpses) {
     if (c.belt || c.occupied || c.assembled || !c.arms) continue;
-    if (!inZ(c.group.position.x, c.group.position.z)) continue;
+    if (!inZ(c.group.position.x, c.group.position.z) || !reachable(c.group.position)) continue;
     for (const s of ['LEFT', 'RIGHT']) if (ok(c.arms[s])) n++;
   }
   return n;
@@ -2525,12 +2526,24 @@ function updateArmSupply(dt) {
     const rt = STG.enc[id];
     if (rt.state === 'active' && rt.def.type === 'arena' && inR(rt.zone, playerPos.x, playerPos.z)) zone = rt.zone;
   }
-  const have = supplyFistCount(zone);
+  if(state !== S.HEAD && ['LEFT','RIGHT'].every(s=>{const a=player.arms[s];return !a.lost&&!a.purged&&!a.tag&&a.kind===ARM.FIST;})){STG.supplyT=0;return;}
+  const head=state===S.HEAD;
+  const topology=Object.values(L.doors).map(d=>doorBlocks(d)?'1':'0').join('');
+  const reach=BKRecovery.reach(L,playerPos.x,playerPos.z,head,stageWalkable,topology);
+  if(!reach.complete)return; // conservative: never spawn on uncertain connectivity
+  if(head){
+    const accessible=corpses.some(c=>!c.belt&&!c.occupied&&!c.assembled&&reach.has(c.group.position.x,c.group.position.z,1));
+    if(!accessible) {window.BKQuality?.diagnostic('head-no-reachable-body');return;}
+    // Head cannot equip ordinary arms yet. Re-evaluate in body mode after possession.
+    return;
+  }
+  const reachable=p=>reach.has(p.x,p.z,.65);
+  const have = supplyFistCount(zone,reachable);
   if (have >= 2) { STG.supplyT = 0; return; }
   STG.supplyT = (STG.supplyT || 0) + dt;
   if (STG.supplyT < STAGE_CFG.supplyDelay) return;
   STG.supplyT = 0;
-  const cand = L.supply.filter((sp) => !zone || inR(zone, sp.pos.x, sp.pos.z));
+  const cand = L.supply.filter((sp) => (!zone || inR(zone, sp.pos.x, sp.pos.z)) && reachable(sp.pos));
   if (!cand.length) return;
   // 今いる空間の支給口を優先し、なければ一番近いもの
   const here = L.spaces.find((sp) => sp.type !== 'view' && inR(sp, playerPos.x, playerPos.z));
@@ -3482,7 +3495,7 @@ function respawnAtCheckpoint(first) {
   stageResetPlayer(cp);
   spawnDynamic();
   syncGimmickVisuals();
-  void first;
+  if(!first) window.BKQuality?.checkpoint(cp,Object.keys(STG.prog.done).filter(k=>STG.prog.done[k]).length,stageObjective().text);
 }
 
 /* =========================================================
@@ -3683,6 +3696,7 @@ function updateStage(dt, rdt, wdt) {
     }
     // 死んだ → 少し待って暗転 → チェックポイントへ
     if (isPlayerDead()) {
+      if(STG.dead===0)window.BKQuality?.death(STG.crushed?"圧壊":null);
       STG.dead += rdt;
       if (STG.dead >= STAGE_CFG.deathWait && !STG.fade) stageFade(() => respawnAtCheckpoint(false));
     }
@@ -3699,7 +3713,7 @@ function updateStage(dt, rdt, wdt) {
 }
 
 // スタート画面の「セーフルームへ移動」。クリックで開始（ロック）しつつ移動する
-document.getElementById('startSafe').addEventListener('click', () => { stageGoSafe(false); });
+// スタートメニューの遷移は main.js がポインタロック成功時に実行する。
 
 /* =========================================================
    1-2 で足した見た目：鉄の足場・検査装置・小型コンベア・主搬送棟

@@ -540,6 +540,11 @@ function levelLabRegister(json, opts) {
   BK_LEVELLAB.reports.push(report);
   for (const w of res.warnings) console.warn('[LevelLab ' + (res.id || opts.file) + '] ' + w);
   if (!res.ok) { for (const e of res.errors) console.error('[LevelLab ' + (res.id || opts.file) + '] ' + e); return report; }
+  const diagnostic=BKRecovery.preflight(res.def);
+  report.preflight=diagnostic;
+  report.warnings.push(...diagnostic.warnings);
+  for(const w of diagnostic.warnings)console.warn("[LevelLab preflight] "+w);
+  if(diagnostic.errors.length){report.errors.push(...diagnostic.errors);return report;}
   const cur = BK_STAGES[res.id];
   res.def.origin = cur && cur.levellab ? cur.origin.slice() : levelLabNextOrigin();
   res.def.version = cur && cur.version ? cur.version + 1 : 1;

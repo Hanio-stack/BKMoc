@@ -336,7 +336,7 @@ const { setup } = require('./bt');
   o.expect('はい → すぐに実際の XP は減る・「購入完了」・一覧に戻る', [mid[0], mid[2], mid[3]], [8800, true, 'list']);
   o.expectTrue('表示の XP はアニメーションで減っていく（途中の値）', mid[1] > 8800 && mid[1] <= 10000, mid[1]);
   o.expect('一覧と選択位置はそのまま', await ev(() => BENCH.open.listIdx.part), idxBefore);
-  await wait(900);
+  await o.waitFor(()=>BENCH.open&&!BENCH.open.xpAnim,6000);
   o.expect('アニメーションが終わると表示も 8,800', await ev(() => [BENCH.open.xpShown, benchUi.xp.textContent]), [8800, '8,800']);
   o.expect('購入しただけでは装着されない（所持品）', await ev(() => [upgOwned('megabeam'), upgEquipped('megabeam'), UPG.save.parts.headAction]), [true, false, null]);
   o.expect('購入済みは一覧に残り「購入済」', await ev(() => [benchListItems('part').length, benchStatus(UPG_ITEM.megabeam).tag]), [3, '購入済']);
@@ -635,9 +635,10 @@ const { setup } = require('./bt');
   o.expect('血液凝固チップ：出血 0.7', (await muls())[4], 0.7);
   const bleed = async (ids) => {
     await setEq(ids); await key('KeyG', 400); await toHead();
-    const h0 = await ev(() => player.hp); await wait(1000); const h1 = await ev(() => player.hp);
+    const h0 = await ev(() => player.hp); const t0=await ev(()=>bleedTicks);
+    await o.waitFor(t=>bleedTicks>=t+4,5000,t0); const [h1,t1] = await ev(()=>[player.hp,bleedTicks]);
     await key('KeyG', 400);
-    return +(h0 - h1).toFixed(2);
+    return +((h0-h1)*4/Math.max(1,t1-t0)).toFixed(2);
   };
   const bl0 = await bleed([]), bl1 = await bleed(['coagulant']);
   o.expectTrue('頭モードの実際の出血も約3割減る', bl1 > bl0 * 0.55 && bl1 < bl0 * 0.85, [bl0, bl1]);
@@ -779,24 +780,24 @@ const { setup } = require('./bt');
   const sd = await save();
   o.expect('ステージ移動・死亡しても所持・装着は同じ（XP だけ 20% 減る）', [sd.owned, sd.parts, sd.chips, sd.xp], [snap.owned, snap.parts, snap.chips, snap.xp - Math.floor(snap.xp * 0.2)]);
   Object.assign(snap, sd);
-  await page.reload(); await wait(1500); await page.click('#startOverlay'); await wait(600);
+  await page.reload(); await wait(1500); await page.click('#bkResume'); await wait(600);
   o.expect('再読み込み後も同じ（所持・装着・位置・XP）', await save(), snap);
   o.expect('再読み込み後も頭に付いている', await rigOk(), true);
   await ev(() => localStorage.setItem('bk.player', JSON.stringify({ version: 1, xp: 1234, totalXp: 5000, owned: { jetpack: true, beam: true, vulcan: true }, headSkill: 'beam', chipsOwned: ['adrenaline'], chipsEquipped: ['adrenaline', null], collected: { '1-1': ['chip-hr1'] } })));
-  await page.reload(); await wait(1500); await page.click('#startOverlay'); await wait(500);
+  await page.reload(); await wait(1500); await page.click('#bkResume'); await wait(500);
   o.expect('版1 → 版2：XP と購入品を引き継ぎ、旧チップは捨てる', await save(), { version: 2, xp: 1234, totalXp: 5000, owned: { jetpack: true, vulcan: true, megabeam: true }, parts: { headAction: 'megabeam', jump: 'jetpack', headAttack: null }, chips: [], chipLimitBonus: 0, collected: {}, flags: {} });
   await ev(() => localStorage.setItem('bk.player', JSON.stringify({ version: 2, xp: 777, totalXp: 900, owned: { limiter: true, ironlegs: true, dopamine: true, vulcan: true },
     parts: { headAction: 'vulcan', jump: null, headAttack: 'ironlegs' }, chips: [{ id: 'limiter', p: [0, 0.236, 0], q: [0, 0, 0, 1] }, { id: 'dopamine', p: [0.1, 0.2, 0.1], q: [0, 0, 0, 1] }], chipLimitBonus: 1, collected: { safe: ['xp001'] } })));
-  await page.reload(); await wait(1500); await page.click('#startOverlay'); await wait(500);
+  await page.reload(); await wait(1500); await page.click('#bkResume'); await wait(500);
   o.expect('削除したアイテム（リミッター解除・鉄の足）を装着していた古いセーブ：安全に外れ、ほかは維持', await ev(() => [UPG.save.xp, UPG.save.owned, UPG.save.parts, UPG.save.chips.map((c) => c.id), UPG.save.chipLimitBonus, UPG.save.collected, upgDamageTakenMul(), upgBleedMul(), upgMoveMul()]),
     [777, { dopamine: true, vulcan: true }, { headAction: 'vulcan', jump: null, headAttack: null }, ['dopamine'], 1, { safe: ['xp001'] }, 1, 1, 1]);
   o.expect('（エラーなく頭に付く）', await ev(() => Object.keys(upgPlayerRig.userData.items.chips).concat(Object.keys(upgPlayerRig.userData.items.parts))), ['dopamine', 'vulcan']);
   await ev(() => localStorage.setItem('bk.player', '{ broken json'));
-  await page.reload(); await wait(1500); await page.click('#startOverlay'); await wait(500);
+  await page.reload(); await wait(1500); await page.click('#bkResume'); await wait(500);
   o.expect('壊れたセーブ → 初期値で起動', await ev(() => [UPG.save.xp, UPG.save.version]), [0, 2]);
   await ev(() => localStorage.setItem('bk.player', JSON.stringify({ version: 2, xp: -5, owned: { dopamine: true, hack: true, vulcan: true }, parts: { headAction: 'megabeam', jump: 'vulcan' },
     chips: [{ id: 'dopamine', p: [0, 0.2, 0], q: [0, 0, 0, 1] }, { id: 'dopamine', p: [0, 0.2, 0], q: [0, 0, 0, 1] }, { id: 'limiter', p: [0, 0, 0], q: [0, 0, 0, 1] }, { id: 'x' }] })));
-  await page.reload(); await wait(1500); await page.click('#startOverlay'); await wait(500);
+  await page.reload(); await wait(1500); await page.click('#bkResume'); await wait(500);
   o.expect('不正な値は捨てる（未所持・別スロット・重複・不明）', await ev(() => [UPG.save.xp, UPG.save.owned, UPG.save.parts, UPG.save.chips.map((c) => c.id)]), [0, { dopamine: true, vulcan: true }, { headAction: null, jump: null, headAttack: null }, ['dopamine']]);
 
   /* ================= ステージの登録（ID 重複・上書き防止） ================= */

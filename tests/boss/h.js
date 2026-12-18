@@ -24,11 +24,12 @@ async function open(opts = {}) {
     let el = null;
     Object.defineProperty(Document.prototype, 'pointerLockElement', { get() { return el; } });
     Element.prototype.requestPointerLock = function () { el = this; document.dispatchEvent(new Event('pointerlockchange')); };
+    Document.prototype.exitPointerLock = function () { el = null; document.dispatchEvent(new Event("pointerlockchange")); };
     Element.prototype.requestFullscreen = function () { return Promise.reject(); };
   });
   await page.goto('file://' + (opts.root || ROOT) + '/index.html' + (opts.query || ''));
   await page.waitForTimeout(1500);
-  await page.click('#startOverlay');
+  if(opts.autoStart!==false)await page.click('#bkResume');
   await page.waitForTimeout(500);
   return { browser, ctx, page, errors };
 }
