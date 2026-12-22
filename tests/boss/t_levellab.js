@@ -188,8 +188,10 @@ const synth = JSON.parse(fs.readFileSync(path.join(FIX, 'synthetic', 'two-rooms.
   await wait(800);
   o.expect('最終ミッション完了・搬出通路が開く', [await ev(() => !!STG.prog.done.final), await doorOpen('finalOut')], [true, true]);
   await tp(def.goal.x, def.goal.z + 1.6, 0); await wait(300);
-  o.expect('ゴール扉', await pickLabel('セーフルームへ戻る'), 'セーフルームへ戻る');
-  await key('KeyF', 100); await safe();
+  o.expect('ゴール扉', await pickLabel('ステージをクリアする'), 'ステージをクリアする');
+  await key('KeyF',100);
+  o.expect('クリア結果',await o.waitFor(()=>BKResult.snapshot()?.kind==='clear'&&BKResult.snapshot().ready,8000),true);
+  await key('KeyF',100);await safe();
   o.expect('セーフルームへ帰還', await ev(() => STG.area), 'safe');
   o.expect('入り直すと初期化（同じマップでまた遊べる）', await ev(() => { stageEnterArea('ll-1-3'); return [Object.keys(STG.prog.done).length, Object.keys(STG.prog.valves).length]; }), [0, 0]);
   await o.waitFor(() => !STG.fade && STG.area === 'll-1-3', 12000);
@@ -214,7 +216,8 @@ const synth = JSON.parse(fs.readFileSync(path.join(FIX, 'synthetic', 'two-rooms.
   o.expect('V1 → gateB が開く', await doorOpen('gateB'), true);
   await ev(() => { const g = STG.def.goal; playerPos.set(STG.L.X(g.x), 0, STG.L.Z(g.z + 1.6)); yaw = 0; });
   await wait(300);
-  await pickLabel('セーフルームへ戻る'); await key('KeyF', 100); await safe();
+  await pickLabel('ステージをクリアする'); await key('KeyF', 100);
+  await o.waitFor(()=>BKResult.snapshot()?.ready,8000);await key('KeyF',100);await safe();
   o.expect('合成マップもクリアして帰還', await ev(() => STG.area), 'safe');
 
   o.section('ID の衝突・更新');
