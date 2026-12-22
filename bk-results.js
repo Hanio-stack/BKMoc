@@ -6,7 +6,7 @@ window.BKResult = (() => {
   root.id = 'bkResult'; root.hidden = true;
   root.innerHTML = '<div class="bk-result-shade"></div><div class="bk-result-panel" role="dialog" aria-modal="true" aria-labelledby="bkResultTitle">' +
     '<div class="bk-result-stage"></div><h1 id="bkResultTitle"></h1>' +
-    '<div class="bk-result-clear"><div class="bk-result-body"><div class="bk-result-label">クリア時の身体</div><canvas width="320" height="320"></canvas><div class="bk-result-body-data"></div></div>' +
+    '<div class="bk-result-clear"><div class="bk-result-body"><canvas width="640" height="640" aria-label="クリア時の身体"></canvas><div class="bk-result-body-data"></div></div>' +
     '<div class="bk-result-stats"><div class="bk-result-label">クリアタイム</div><div class="bk-result-number" id="bkResultTime">00:00.00</div>' +
     '<div class="bk-result-label">獲得経験値</div><div class="bk-result-number"><span id="bkResultXp">0</span><small> XP</small></div></div></div>' +
     '<div class="bk-result-options"><button type="button" data-result="retry">リトライ</button><button type="button" data-result="safe">セーフルームへ戻る</button></div>' +
@@ -35,24 +35,22 @@ window.BKResult = (() => {
   const names = { fist:'通常腕', gun:'銃腕', tentacle:'触手腕' };
   function armText(a) {
     if (!a || a.lost) return '欠損';
-    return (names[a.kind] || a.kind) + (a.purged ? ' / 手首なし' : '') +
-      (a.wrist ? ' / '+(WRIST_ITEMS[a.wrist.id]?.label || a.wrist.id) : '') +
-      (a.bomb ? ' / 爆弾' : '') + (a.tag ? ' / No.'+a.tag : '') +
-      '  '+Math.max(0,Math.round(a.hp))+'/'+CONFIG.armMaxHp;
+    return (a.bomb ? '爆弾付き' : '') + (names[a.kind] || a.kind);
   }
   function bodyInfo(s) {
     const el = q('.bk-result-body-data'); el.replaceChildren();
-    for(const [k,v] of (s.head ? [['頭部 HP',s.hp+'/'+s.hpMax],['身体','なし']] :
-      [['身体 HP',s.hp+'/'+s.hpMax],['左腕',armText(s.arms.LEFT)],['右腕',armText(s.arms.RIGHT)],
-       ['体スキル',s.skill ? (SKILL_LABEL[s.skill.kind]||s.skill.kind)+(s.skill.used?' / 使用済':' / 使用可能'):'なし'],
-       ['リソース',s.resource+'/'+s.resMax], ...(s.extra.length?[['阿修羅追加腕',s.extra.length+'本']]:[]), ...(s.bodyTag?[['検体番号',s.bodyTag]]:[])])) {
+    // Match the front-facing model: character's right arm is on the viewer's left.
+    const rows = s.head ? [['','身体なし']] :
+      [['右腕',armText(s.arms.RIGHT)],['左腕',armText(s.arms.LEFT)]];
+    for(const [k,v] of rows) {
       const row=document.createElement('div'), a=document.createElement('span'), b=document.createElement('span');
-      a.textContent=k;b.textContent=v;row.append(a,b);el.append(row);
+      if(k){a.textContent=k;row.append(a);}
+      b.textContent=v;row.append(b);el.append(row);
     }
   }
   // Render one still from the same mock arm models, in an isolated scene; never add it to gameplay.
   function renderBody(s) {
-    const preview=new THREE.Scene(); preview.background=new THREE.Color(0x111719);
+    const preview=new THREE.Scene(); preview.background=new THREE.Color(0x080a0b);
     const model=new THREE.Group();preview.add(model);
     const light=new THREE.HemisphereLight(0xe6eef0,0x404349,1.45);preview.add(light);
     const key=new THREE.DirectionalLight(0xf6e6cb,1.05);key.position.set(-3,5,4);preview.add(key);
@@ -88,7 +86,7 @@ window.BKResult = (() => {
     }
     // Camera uses the actual framebuffer aspect; crop its central square into the result canvas.
     const w=renderer.domElement.width,h=renderer.domElement.height;const sz=Math.min(w,h);
-    const half=s.head?.65:1.24, aspect=w/h, k=aspect<1?1/aspect:1;
+    const half=s.head?.65:1.17, aspect=w/h, k=aspect<1?1/aspect:1;
     const cam=new THREE.OrthographicCamera(-half*aspect*k,half*aspect*k,half*k,-half*k,.01,20);
     cam.position.set(.65,s.head?.85:1.65,5);cam.lookAt(0,s.head?.38:1.05,0);
     renderer.render(preview,cam);
