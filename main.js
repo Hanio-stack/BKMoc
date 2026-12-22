@@ -10406,7 +10406,8 @@ function updateNeckCamera(t) {
 
 function animate() {
   requestAnimationFrame(animate);
-  const rdt = Math.min(clock.getDelta(), 0.05);
+  const elapsed = clock.getDelta();
+  const rdt = Math.min(elapsed, 0.05);
   // Pause the entire simulation, including world/real-time timers, while focus/lock is lost.
   // clock.getDelta is still consumed above; unused elapsed time is never replayed on resume.
   if (!document.hidden && !bkFocusLost && window.BKResult?.tick(rdt)) return;
@@ -11022,7 +11023,7 @@ function animate() {
     ? near.state + '  HP ' + Math.round(near.hp) + '  STUN ' + Math.round(near.stun) : '-';
 
   renderer.render(scene, camera);
-  window.BKResult?.detect(rdt);
+  window.BKResult?.detect(elapsed);
 }
 
 // ページの読み込みが終わってから回し始める。stage.js（このあとに読む）が揃っている必要がある
