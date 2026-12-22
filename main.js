@@ -27,7 +27,8 @@
        死体を乗っ取るとその体の数になる（満タンで始まる）。最初の体だけ3つ。
        自分が捨てた体は数も残りもそのまま残る。死体側には数を出さない（乗り移るまで分からない）
      F                落ちている/浮いている腕と交換
-     T                ギミック検証室（スキャナ・弱点・爆弾腕を試す部屋。押すたびに作り直す）
+     T                ギミック検証室（スキャナ・弱点・爆弾腕・落とし穴・剣山。押すたびに作り直す）
+     Shift+T          検証室の最奥・罠区画に直行
      H                セーフルームへ移動（暗転してワープ。受付で DEMO STAGE 1-1 / 1-2 を選べる）
                       ※ステージの仕組みは stage.js、配置は stages/*.js。main.js からは入口だけ呼ぶ
      G                リセット
@@ -1306,6 +1307,7 @@ function createCorpse(x, z, rotY, opts) {
 
   const c = {
     group, body, neck, stump, el, arms, armPivots, armEls, blinkMats, blinkBase,
+    impaled: !!opts.impaled, // 剣山に固定された体：腕のみ取得でき、身体の乗っ取りは禁止
     fuse: (typeof opts.fuse === 'number') ? opts.fuse : null,
     // hp が数値なら「中古の体」。乗っ取ってもこのHPまでしか戻らない。
     // 敵の死体や最初から置いてある体は null ＝ 全快の新品
@@ -1621,7 +1623,7 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyG') { resetAll(); return; }
   if (e.code === 'KeyB') { warpToBoss(); return; }
   if (e.code === 'KeyV') { startDemo(); return; }
-  if (e.code === 'KeyT') { startLab(); return; }      // ギミック検証室（入るたびに作り直す）
+  if (e.code === 'KeyT') { startLab(); if (e.shiftKey) playerPos.set(LAB.cx, 0, LAB.cz - 17.5); return; } // Shift+T: 最奥の罠区画へ
   // 腕の付け替え（プロトタイプ検証用）。1=拳 / 2=銃 / 3=触手
   if (e.code === 'Digit1') { equipArms(ARM.FIST); return; }
   if (e.code === 'Digit2') { equipArms(ARM.GUN); return; }
@@ -2182,6 +2184,7 @@ function findCorpseNearby() {
   if (state !== S.HEAD || headDead) return null;   // 潰れた頭は乗り移れない
   let best = null, bestD = Infinity;
   for (const c of corpses) {
+    if (c.impaled) continue;
     const d = playerPos.distanceTo(c.group.position);
     if (d <= CONFIG.corpseInteractDistance && d < bestD) { best = c; bestD = d; }
   }
@@ -2922,7 +2925,8 @@ function updateShove(en, dt) {
   if (en.shoveLeft < 0.01) en.shoveLeft = 0;
 }
 
-function killEnemy(en) {
+function killEnemy(en, hazard = {}) {
+  if (en.state === E.DEAD) return;
   setEnemyState(en, E.DEAD);
   en.fallT = 0;
   en.glow.material.opacity = 0;
@@ -2935,20 +2939,26 @@ function killEnemy(en) {
   // 首の断面（頭の中心の少し下。もう頭が無ければ胴の上）。経験値の塊はここから吹き出す
   const neck = burstAt.clone();
   neck.y += en.headless ? 0.35 : -0.16;
-  if (!en.headless) {
+  if (!en.headless && !hazard.pit) {
     spawnHeadBurst(burstAt);
     en.headless = true;
     en.parts.HEAD.visible = false;
   }
-  en.group.visible = false;
-  createCorpse(en.group.position.x, en.group.position.z, en.group.rotation.y,
-    { enemyStyle: true, arms: armsFromEnemy(en), fuse: CONFIG.corpseFuse });
-  upgOnEnemyKilled(en, neck);   // XP：首の断面から経験値の塊が吹き出す（1体につき1回。upgrades.js）
+  en.group.visible = !!hazard.pit;
+  if (hazard.pit) {
+    en.pitFallT = 0; // 穴へ落ちていく見た目。取得可能な死体は床に生成しない
+    labTrapPitXP(en, neck);
+  } else {
+    const c = createCorpse(en.group.position.x, en.group.position.z, en.group.rotation.y,
+      { enemyStyle: true, arms: armsFromEnemy(en), fuse: CONFIG.corpseFuse, impaled: hazard.impaled });
+    if (hazard.impaled) { labTrapPoseCorpse(c); labTrapBlood(en); }
+    upgOnEnemyKilled(en, neck);
+  }   // XP：首の断面から経験値の塊が吹き出す（1体につき1回。upgrades.js）
 
   addHitstop(0.18);
   addShake(0.5);
   doFlash(0.45, '#ffd0c0');
-  showFeedback('DOWN', '#ff8f7a', 32);
+  showFeedback(hazard.pit ? 'PIT KILL' : hazard.impaled ? 'IMPALED' : 'DOWN', '#ff8f7a', 32);
 }
 
 function checkEnemyEscape(en) {
@@ -3079,7 +3089,14 @@ function updateEnemy(en, wdt, rdt) {
       // 「投げた」勢いが死ぬ）
       updateThrownEnemy(en, rdt);
       break;
-    case E.DEAD: en.fallT = Math.min(1, en.fallT + wdt * 2.2); break;
+    case E.DEAD:
+      en.fallT = Math.min(1, en.fallT + wdt * 2.2);
+      if (en.pitFallT !== undefined) {
+        en.pitFallT += wdt;
+        en.group.position.y = -Math.min(LAB_TRAPS.pit.depth, 14 * en.pitFallT * en.pitFallT);
+        if (en.group.position.y <= -LAB_TRAPS.pit.depth) en.group.visible = false;
+      }
+      break;
   }
   updateEnemyVisual(en, wdt);
   if (en.boss) updateBossRig(en, wdt);
@@ -3450,7 +3467,7 @@ function killPlayerHead(reason="頭部への損傷") {
    脊柱を首元に突き刺してから首が体に装着される。
    ========================================================= */
 function startPossess(c) {
-  if (!c) return;
+  if (!c || c.impaled) return;
   if (c === BOSS.hideBody) { bossFound(false); return; }   // 掘り当てた
   if (player.hp <= 0) return;                 // 潰れた頭は乗り移れない
   if (state !== S.HEAD && state !== S.RISE_IN && state !== S.RISING) return;
@@ -4530,6 +4547,7 @@ function updateTentacle(rdt) {
     if (sp > CONFIG.tentMaxSpeed) { vel.multiplyScalar(CONFIG.tentMaxSpeed / sp); sp = CONFIG.tentMaxSpeed; }
 
     const px = pos.x, pz = pos.z;
+    const prevTrapPos = LAB.active ? pos.clone() : null;
     pos.addScaledVector(vel, rdt);
 
     // 壁に叩きつけた
@@ -4559,6 +4577,7 @@ function updateTentacle(rdt) {
       const radial = vel.x * dx + vel.y * dy + vel.z * dz;
       if (radial > 0) { vel.x -= dx * radial; vel.y -= dy * radial; vel.z -= dz * radial; }
     }
+    if (prevTrapPos && labTrapEnemy(e, prevTrapPos)) return;
     // --- 地面への叩きつけ ---
     // 上に振ってから振り下ろすと、離さないまま投げの着地と同じ手応えが出る。
     // 見るのは落下速度だけなので、ただ降ろしただけ（tentGroundMin 未満）では鳴らない
@@ -4676,6 +4695,7 @@ function updateThrownEnemy(en, rdt) {
     v.x *= brake; v.z *= brake;
   }
   const px = pos.x, pz = pos.z;
+  const prevTrapPos = LAB.active ? pos.clone() : null;
   pos.addScaledVector(v, rdt);
 
   // 壁に叩きつけた
@@ -4690,6 +4710,7 @@ function updateThrownEnemy(en, rdt) {
     v.x *= -0.25; v.z *= -0.25;
   }
 
+  if (prevTrapPos && labTrapEnemy(en, prevTrapPos)) return;
   if (pos.y <= 0) {
     pos.y = 0;
     const speed = v.length();
@@ -7121,6 +7142,7 @@ function updateTargets() {
         bestDist = dA;
       }
     }
+    if (c.impaled) { c.el.classList.add('hidden'); continue; }
     c.neck.getWorldPosition(wp);
     const scr = projectToScreen(wp);
     if (!scr.front) { c.el.classList.add('hidden'); continue; }
@@ -7344,7 +7366,7 @@ function throwBlocked(x, z) {
   if (STG.area) return stageThrowBlocked(x, z);
   if (DEMO.active) return false;
   if (LAB.active) {
-    return Math.abs(x - LAB.cx) > LAB.hw - 0.4 || Math.abs(z - LAB.cz) > LAB.hd - 0.4;
+    return labTrapBlocked(x, z, 0.4);
   }
   return !walkableAt(x, z, false);
 }
@@ -7355,7 +7377,7 @@ function confinePlayer(prevX, prevZ) {
   if (STG.area) { stageConfine(prevX, prevZ); return; }
   // デモステージは自分の矩形と門だけで閉じている（ハブの矩形とは繋がっていない）
   if (DEMO.active) { demoConfine(); return; }
-  if (LAB.active) { labConfine(); return; }
+  if (LAB.active) { labConfine(prevX, prevZ); return; }
   const hm = (state === S.HEAD);
   if (walkableAt(playerPos.x, playerPos.z, hm)) return;
   if (walkableAt(playerPos.x, prevZ, hm)) { playerPos.z = prevZ; return; }
@@ -9002,6 +9024,7 @@ function updateDemo(wdt) {
      左の区画: 雑魚1体            右の区画: 雑魚3体（まとめてスキャンする用）
      中央   : 爆弾付き拳腕の敵／爆弾付き銃腕の敵
      奥     : 強敵（弱点はスタン値2倍）
+     最奥   : 落とし穴・剣山（触手腕で敵を投げる検証区画）
    敵は自分の区画にプレイヤーが入ったときだけ追ってくる。
    ========================================================= */
 const LAB = {
@@ -9015,6 +9038,8 @@ const LAB_ZONES = {
   group:  { name: 'LAB 3', x0: 1, x1: 11, z0: -1, z1: 7, color: 0x1f2a24 },
   bomb:   { name: 'LAB BOMB', x0: -11, x1: 11, z0: -9, z1: -2, color: 0x2a1c1c },
   strong: { name: 'LAB STRONG', x0: -11, x1: 11, z0: -16, z1: -10, color: 0x2a2418 },
+  pit:    { name: 'LAB PIT', x0: -11, x1: -0.5, z0: -30, z1: -16, color: 0x252a30 },
+  spike:  { name: 'LAB SPIKES', x0: 0.5, x1: 11, z0: -30, z1: -16, color: 0x252a30 },
 };
 function labRect(z) {
   return { name: z.name, x0: LAB.cx + z.x0, x1: LAB.cx + z.x1, z0: LAB.cz + z.z0, z1: LAB.cz + z.z1 };
@@ -9030,6 +9055,7 @@ function buildLabStage() {
   fl.position.set(LAB.cx, 0.004, LAB.cz);
   scene.add(fl);
   for (const key of Object.keys(LAB_ZONES)) {
+    if (key === 'pit' || key === 'spike') continue; // 穴をふさがない床は buildLabTraps 側で作る
     const z = LAB_ZONES[key], r = labRect(z);
     const t = new THREE.Mesh(new THREE.PlaneGeometry(r.x1 - r.x0 - 0.2, r.z1 - r.z0 - 0.2),
       new THREE.MeshLambertMaterial({ color: z.color }));
@@ -9037,10 +9063,12 @@ function buildLabStage() {
     t.position.set((r.x0 + r.x1) / 2, 0.012, (r.z0 + r.z1) / 2);
     scene.add(t);
   }
+  buildLabTraps();
   const wallMat = new THREE.MeshLambertMaterial({ color: 0x2b323b });
+  const bounds = labTrapBounds(), depth = bounds.z1 - bounds.z0, centerZ=(bounds.z0+bounds.z1)/2;
   const walls = [
-    [0.5, d, LAB.cx - LAB.hw, LAB.cz], [0.5, d, LAB.cx + LAB.hw, LAB.cz],
-    [w + 1, 0.5, LAB.cx, LAB.cz - LAB.hd], [w + 1, 0.5, LAB.cx, LAB.cz + LAB.hd],
+    [0.5, depth, bounds.x0, centerZ], [0.5, depth, bounds.x1, centerZ],
+    [w + 1, 0.5, LAB.cx, bounds.z0], [w + 1, 0.5, LAB.cx, bounds.z1],
   ];
   for (const [sx, sz, x, z] of walls) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(sx, 3.2, sz), wallMat);
@@ -9104,6 +9132,8 @@ function startLab() {
   labSpawnEnemy('bomb', -5, -5.5, ARM.FIST, ARM.FIST, { bombs: ['LEFT'] });   // 爆弾付き拳腕
   labSpawnEnemy('bomb', 5, -5.5, ARM.FIST, ARM.GUN, { bombs: ['RIGHT'] });    // 爆弾付き銃腕
   labSpawnEnemy('strong', 0, -13, ARM.FIST, ARM.FIST, { strong: true });
+  labSpawnEnemy('pit', -5.5, -19, ARM.FIST, ARM.GUN);
+  labSpawnEnemy('spike', 5.5, -19, ARM.FIST, ARM.GUN);
   // スキャナの台座と交換用の腕
   spawnWristPickup('scanner', LAB.cx - 2.5, LAB.cz + 10, { owner: 'lab' });
   spawnWristPickup('scanner', LAB.cx + 2.5, LAB.cz + 10, { owner: 'lab' });
@@ -9121,25 +9151,33 @@ function labStop() {
   LAB.enemies = [];
   clearWristPickups('lab');
   // 交換用の腕と、検証室の中に残った死体・腕も片付ける（ハブへ戻ったあとに残さない）
-  const inLab = (x, z) => Math.abs(x - LAB.cx) <= LAB.hw + 1 && Math.abs(z - LAB.cz) <= LAB.hd + 1;
+  const inLab = (x, z) => labTrapInside(labTrapBounds(), x, z, 1);
   for (const p of severedParts.slice()) {
     if (p.lab || inLab(p.obj.position.x, p.obj.position.z)) removeSeveredPart(p, true);
   }
   for (const c of corpses.slice()) if (inLab(c.group.position.x, c.group.position.z)) removeCorpse(c);
   LAB.active = false;
+  clearLabTraps();
 }
 
-function labConfine() {
-  const m = 0.45;
-  playerPos.x = Math.max(LAB.cx - LAB.hw + m, Math.min(LAB.cx + LAB.hw - m, playerPos.x));
-  playerPos.z = Math.max(LAB.cz - LAB.hd + m, Math.min(LAB.cz + LAB.hd - m, playerPos.z));
+function labConfine(prevX, prevZ) {
+  const m = 0.45, r = labTrapBounds();
+  playerPos.x = Math.max(r.x0 + m, Math.min(r.x1 - m, playerPos.x));
+  playerPos.z = Math.max(r.z0 + m, Math.min(r.z1 - m, playerPos.z));
+  // プレイヤーの剣山ダメージは仕様未決定：モックでは土台を通り抜けないだけ。
+  const spike = labTrapRect(LAB_TRAPS.spike);
+  if (labTrapInside(spike, playerPos.x, playerPos.z, .20)) {
+    if (!labTrapInside(spike, prevX, playerPos.z, .20)) playerPos.x = prevX;
+    else if (!labTrapInside(spike, playerPos.x, prevZ, .20)) playerPos.z = prevZ;
+    else { playerPos.x = prevX; playerPos.z = prevZ; }
+  }
 }
 
 function updateLab() {
   if (!LAB.active) return;
   // 倒れ切った敵は消す（死体は残る。□とバーのDOMを溜めない）
   for (const en of LAB.enemies.slice()) {
-    if (en.state !== E.DEAD || en.fallT < 1) continue;
+    if (en.state !== E.DEAD || en.fallT < 1 || (en.pitFallT !== undefined && en.group.visible)) continue;
     if (player.attack && player.attack.enemy === en) continue;
     demoRemoveEnemy(en);
     LAB.enemies.splice(LAB.enemies.indexOf(en), 1);
@@ -9919,8 +9957,8 @@ const MANUAL_PAGES = [
   {
     cat: 'デバッグ', title: 'ギミック検証室へ',
     keys: [['T', '']],
-    desc: 'スキャナの台座・雑魚（1体／3体）・爆弾付き拳腕と銃腕の敵・交換用の腕・強敵を置いた部屋へ飛ぶ。' +
-          'Tを押すたびに配置を最初から作り直す。Gでリセットするとハブへ戻る。',
+    desc: 'スキャナの台座・雑魚（1体／3体）・爆弾付き拳腕と銃腕の敵・交換用の腕・強敵・落とし穴と剣山を置いた部屋へ飛ぶ。' +
+          'Shift+Tで罠区画へ直行。3で触手腕にし、長押しで敵を掴んで罠へ振る／投げる。Tで再試行、Gでハブへ。',
     art: () => aStage(
       aRect(80, 60, 200, 110, '#1b2230', ' opacity="0.7"') +
       aEnemy(130, 0.55, { feet: 112 }) + aEnemy(210, 0.5, { feet: 112 }) +
@@ -10256,7 +10294,7 @@ function currentObjective() {
   const at = (x, z) => _objGoal.set(x, 0, z);
   if (STG.area) return stageObjective();
   if (LAB.active) {
-    return { text: 'ギミック検証室：スキャナ・弱点・爆弾腕を試す（[T] で配置をやり直す / [G] でハブへ）',
+    return { text: 'ギミック検証室：スキャナ・弱点・爆弾腕・最奥の落とし穴／剣山（[T] 再試行 / [Shift+T] 罠区画 / [G] ハブ）',
              goal: null };
   }
   if (DEMO.active) {
@@ -10439,6 +10477,7 @@ function animate() {
     }
   }
   confinePlayer(prevX, prevZ);
+  labTrapPlayer(rdt);
 
   if (player.invuln > 0) player.invuln -= dt;
   if (player.recoverT > 0) player.recoverT -= dt * upgAttackSpeedMul();   // 攻撃速度の倍率（チップ。upgrades.js）
@@ -10570,7 +10609,12 @@ function animate() {
 
   /* --- 敵更新 --- */
   // 高速移動中は敵の押しのけ・投げられた後の物理もワールド速度に。
-  for (const en of enemies) updateEnemy(en, wdt, speedFrame ? wdt : rdt);
+  for (const en of enemies) {
+    const groundMove = LAB.active && en.lab && en.state !== E.THROWN && en.state !== E.TETHER && en.state !== E.DEAD;
+    const from = groundMove ? en.group.position.clone() : null;
+    updateEnemy(en, wdt, speedFrame ? wdt : rdt);
+    if (from) labTrapEnemy(en, from);
+  }
 
   /* --- 死体の時限爆発（現在は無効） --- */
   updateCorpseFuses(wdt);
@@ -10797,7 +10841,7 @@ function animate() {
     }
     const cam = headPos.clone().addScaledVector(fwd, -camDist);
     cam.y += CONFIG.headCamHeight;
-    cam.y = Math.max(cam.y, 0.35);
+    if (!LAB_TRAPS.playerFall) cam.y = Math.max(cam.y, 0.35);
     stageHeadCam(cam);     // ステージでは壁の向こうへ出さない（ダクトの中は低く）
     camera.position.copy(cam);
     camera.lookAt(headPos.clone().addScaledVector(fwd, 4.0));
