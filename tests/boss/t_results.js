@@ -47,7 +47,7 @@ const {open}=require('./h'),assert=require('node:assert/strict'),fs=require('nod
   await tap('Shift+KeyT');await step(2);await ev(()=>{const r=labTrapRect(LAB_TRAPS.pit);playerPos.set((r.x0+r.x1)/2,0,r.z1+.9);yaw=0;pitch=-.3;});
   await page.keyboard.down('KeyW');await step(30);await page.keyboard.up('KeyW');await step(100);
   check('実歩行で落下→死亡画面',await ev(()=>BKResult.snapshot()?.kind==='death'&&BKResult.snapshot().ready&&playerPos.y<-2&&LAB_TRAPS.playerFall.t>0));await shot('pit-game-over');
-  await page.click('[data-result=retry]');await step(35);check('検証室のリトライ',await ev(()=>LAB.active&&!LAB_TRAPS.playerFall&&player.hp===100&&!BKResult.active()));
+  await page.click('[data-result=retry]');await step(35);check('検証室のリトライ',await ev(()=>LAB.active&&!LAB_TRAPS.playerFall&&player.hp===100&&!BKResult.active()&&flashTimer===0&&ui.flash.style.opacity==='0'));
   await enter(id1);await goal(true);await ev(()=>{player.arms.LEFT=makeArmState(ARM.FIST,{bomb:{armed:false,fuse:5}});player.arms.RIGHT=makeArmState(ARM.GUN);player.skill=makeBodySkill(SKILL.ASURA);updateArmVisuals();});
   await tap('KeyZ');await step(80);await tap('KeyF');await step(90);
   check('阿修羅追加4本と爆弾腕もクリア時に保持',await ev(()=>BKResult.snapshot()?.body?.extra.length===4&&!!BKResult.snapshot().body.arms.LEFT.bomb));
