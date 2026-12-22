@@ -127,7 +127,7 @@ const { setup } = require('./bt');
 
   o.section('検証室から B（ボス戦）・V（デモ）・G（ハブ）へ移れる');
   await page.keyboard.press('KeyT'); await wait(400);
-  o.expect('検証室に入った', await ev(() => ({ lab: LAB.active, enemies: LAB.enemies.length, pickups: wristPickups.length })), { lab: true, enemies: 7, pickups: 2 });
+  o.expect('検証室に入った', await ev(() => ({ lab: LAB.active, enemies: LAB.enemies.length, pickups: wristPickups.length })), { lab: true, enemies: 9, pickups: 2 });
   await page.keyboard.press('KeyB'); await wait(400);
   o.expect('B：検証室を出てボス戦の入口へ（検証室の敵・台座・床の腕は消える）', await ev(() => ({
     lab: LAB.active, enemies: LAB.enemies.length, pickups: wristPickups.length,
