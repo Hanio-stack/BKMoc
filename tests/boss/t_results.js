@@ -44,6 +44,13 @@ const {open}=require('./h'),assert=require('node:assert/strict'),fs=require('nod
   await tap('KeyF');await step(35);check('頭モード死亡から身体で復帰',await ev(()=>state===S.HUMAN&&!headDead&&player.hp>0&&!BKResult.active()));
   await ev(()=>stageKillPlayer('test'));await step(100);check('粉砕機の圧壊死亡',await ev(()=>BKResult.snapshot()?.kind==='death'&&STG.crushed));await tap('KeyF');await step(35);
   check('圧壊リトライ後の状態クリア',await ev(()=>!STG.crushed&&player.hp>0&&!BKResult.active()));
+  // Actual conveyor collision (not a forced death): deterministic body near the crusher.
+  await enter(id1);await ev(()=>{STG.prog.done.A=STG.prog.done.B=true;STG.prog.opened.dA=STG.prog.opened.dB=true;syncGimmickVisuals();
+    const ln=STG.L.conv.lanes[0],c=makeBeltCorpse(ln,ln.kIn-ln.dir*4,{arms:armsFrom(['fist','fist'])});
+    stageForceHead(ln.x+1.3,c.belt.z,.3);yaw=Math.PI/2;});await step(4);await tap('KeyF');await step(90);
+  check('実入力で搬送体に接着し運ばれる',await ev(()=>state===S.STRAPPED));
+  await step(280);check('1-1の粉砕機で実際に死亡',await ev(()=>STG.crushed&&BKResult.snapshot()?.ready));
+  await tap('KeyF');await step(35);check('粉砕機からB達成チェックポイントへ復帰',await ev(()=>!STG.crushed&&player.hp===100&&Math.abs(playerPos.x-STG.L.X(-2))<.1&&Math.abs(playerPos.z-STG.L.Z(-76))<.1));
   await tap('Shift+KeyT');await step(2);await ev(()=>{const r=labTrapRect(LAB_TRAPS.pit);playerPos.set((r.x0+r.x1)/2,0,r.z1+.9);yaw=0;pitch=-.3;});
   await page.keyboard.down('KeyW');await step(30);await page.keyboard.up('KeyW');await step(100);
   check('実歩行で落下→死亡画面',await ev(()=>BKResult.snapshot()?.kind==='death'&&BKResult.snapshot().ready&&playerPos.y<-2&&LAB_TRAPS.playerFall.t>0));await shot('pit-game-over');
@@ -57,6 +64,8 @@ const {open}=require('./h'),assert=require('node:assert/strict'),fs=require('nod
   await tap('KeyF');await step(35);
   await tap('KeyV');await step(2);await ev(()=>{DEMO.phase='CLEAR';playerPos.z=demoEndZ()+1;});await step(100);check('旧ウェーブデモのゴールでもクリア',await ev(()=>BKResult.snapshot()?.kind==='clear'));await tap('KeyG');await step(2);
   check('Gでデバッグリセット、結果UIを閉じる',await ev(()=>!BKResult.active()&&locked()&&!DEMO.active));
+  await enter(id1);await ev(()=>{clock.getDelta=()=>.2;BKResult.beginRun(STG.def.label);});await step(5);await ev(()=>BKResult.start('clear'));
+  check('低FPSでも実時間でクリアタイム計測',await ev(()=>Math.abs(BKResult.snapshot().elapsed-1)<1e-6));
   check('JSエラーなし',o.errors.length===0,o.errors);console.log('TOTAL',n);
  }finally{await o.browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
