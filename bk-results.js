@@ -136,6 +136,7 @@ window.BKResult = (() => {
     if(isPlayerDead() || (player.hp<=0&&state!==S.POSSESS))start('death');
     else if(DEMO.active&&DEMO.phase==='CLEAR'&&playerPos.z<=demoEndZ()+1.6)start('clear');
   }
+  function clearDeathEffects(){flashTimer=0;flashPower=0;ui.flash.style.opacity='0';window.BKQuality?.clearNotice();}
   function acquireLock() {
     if(locked())return;
     try{const p=renderer.domElement.requestPointerLock();if(p?.catch)p.catch(()=>{});}catch(_){}
@@ -148,7 +149,7 @@ window.BKResult = (() => {
     hide();
     // Keep the dark screen while returning/resetting. Pending action runs before gameplay.
     pending={t:0,action:()=>{
-      window.BKQuality?.clearNotice();
+      clearDeathEffects();
       if(which==='safe'){
         stageEnterArea('safe',{fromStage:r.where==='stage'||r.kind==='clear',failed:r.kind==='death'});
       }else if(r.where==='stage'){
@@ -192,7 +193,7 @@ window.BKResult = (() => {
     e.preventDefault(); if(e.repeat||pending)return true;
     // Debug mode switching still works (the mock's existing shortcuts), including during fade.
     if(['KeyG','KeyB','KeyV','KeyT','KeyH'].includes(e.code)){
-      acquireLock();hide();window.BKQuality?.clearNotice();
+      acquireLock();hide();clearDeathEffects();
       if(e.code==='KeyG')resetAll();
       if(e.code==='KeyB')warpToBoss();
       if(e.code==='KeyV')startDemo();
