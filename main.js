@@ -274,7 +274,7 @@ const CONFIG = {
   partFloatDuration: 4,        // モード終了後、落下するまでの秒数
   partDropGravity: 30,
 
-  /* --- 腕回収（実験：滞空→Q解除→蜘蛛脚→FPS装着。旧方式も比較可能）--- */
+  /* --- 腕回収（標準：滞空→Q解除→蜘蛛脚→FPS装着。旧方式も比較可能）--- */
   harvestExitTime: 0.28,       // 腕予約時のみ復帰を少し延ばす
   harvestReachTime: 0.14,      // Q解除から把持（実時間）
   harvestApproachTime: 0.29,   // 旧腕排出まで
@@ -1531,9 +1531,10 @@ resetCorpses();
 
 /* ---------- 切断された部位 / パージ手首 ---------- */
 let severedParts = []; // { obj, key, vel:Vector3, phase, dropAt, spin } … 今は頭だけ
-let graftArms = [];    // 体へ吸着中の腕。実験では phase=queued/recover
-// 既定は従来仕様。URLに ?harvest=tentacle を付けた場合だけ実験を有効にする。
-let harvestLegacy = new URLSearchParams(window.location.search).get('harvest') !== 'tentacle';
+let graftArms = [];    // 腕回収中。標準方式は phase=queued/recover
+// 標準は滞空→蜘蛛脚回収→FPS装着。旧方式は ?harvest=legacy または比較メニューで選択。
+// 既存の ?harvest=tentacle リンクもそのまま動作する。
+let harvestLegacy = new URLSearchParams(window.location.search).get('harvest') === 'legacy';
 let harvestRetracts = [];
 let harvestReturning = false;
 let projectiles = [];
@@ -3704,7 +3705,7 @@ function shoulderWorld(key) {
     playerPos.z - Math.sin(yaw) * sx);
 }
 
-// ?harvest=tentacle で腕回収実験を有効にする。通常URLは旧吸着方式。
+// 通常URLは滞空・回収方式。?harvest=legacy で旧吸着方式。
 function startArmGraft(obj, key, from, armState, harvestHeadY) {
   if (!harvestLegacy && (state === S.RISE_IN || state === S.RISING)) {
     // 切断数は制限しない。装着予約だけ左右1本ずつ、最後のクリックを採用する。
