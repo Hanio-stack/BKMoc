@@ -48,7 +48,7 @@ const { setup } = require('./bt');
   await key('KeyF', 100);
   await o.waitFor(() => !STG.fade && STG.area === '1-2', 8000);
   o.expect('1-2 に入った', await ev(() => [STG.area, STG.def.title]), ['1-2', '第四検体処理区画']);
-  await o.waitFor(() => document.getElementById('subtitle').textContent.indexOf('右腕') >= 0, 15000);
+  await o.waitFor(() => document.getElementById('subtitle').textContent.indexOf('指定番号の右腕を回収し') >= 0, 30000);
   o.expect('研究員の指示（M1）', (await subtitle()).indexOf('指定番号の右腕を回収し') >= 0, true);
   o.expect('目標は右腕01', await ev(() => stageObjective().text), '指定番号 右腕01 の腕を探して装着する');
   o.expect('配管区画への扉は閉じている', await ev(() => STG.L.doors.dE.open), false);
