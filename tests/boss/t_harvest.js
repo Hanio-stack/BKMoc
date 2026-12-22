@@ -1,10 +1,11 @@
 // 実ブラウザ：複数切断、最新予約、再斬撃、左右色、落下・回収・リセット。
 const { setup } = require('./bt');
 (async()=>{
- const o=await setup({query:'?harvest=tentacle',recordVideo:process.env.BK_HARVEST_VIDEO==='1'});
+ const o=await setup({query:process.env.BK_HARVEST_QUERY||'',recordVideo:process.env.BK_HARVEST_VIDEO==='1'});
  const {page,ev,wait}=o;
  try{
-  o.expect('実験モード有効',await ev(()=>!harvestLegacy),true);
+  o.expect('新方式が有効（通常URL、明示指定も互換）',await ev(()=>!harvestLegacy),true);
+  o.expect('起動URL',await ev(()=>location.search),process.env.BK_HARVEST_QUERY||'');
   await o.startBoss();
   await ev(()=>{
     bossSetArm(bossMan,'LEFT',makeArmState(ARM.GUN,{hp:70}));
@@ -17,6 +18,9 @@ const { setup } = require('./bt');
   await o.click('left');
   o.expect('頭上まで浮上',await o.waitFor(()=>graftArms.length===1&&graftArms[0].obj.position.y-graftArms[0].from.y>1.1,3000),true);
   await ev(()=>{graftArms[0].el.id='floatGun';});
+  await wait(800);
+  o.expect('Q保持中は浮遊を維持し装着しない',await ev(()=>state===S.RISING&&graftArms[0].phase==='queued'&&Math.abs(graftArms[0].obj.position.y-graftArms[0].floatY)<0.15&&player.arms.LEFT.kind===ARM.FIST),true);
+  await page.screenshot({path:__dirname+'/shots/harvest_default_float.png'});
   o.expect('最初は左青・未装着',await ev(()=>[graftArms[0].key,getComputedStyle(graftArms[0].el).getPropertyValue('--harvest-color').trim(),player.arms.LEFT.kind]),['LEFT','#42a5ff','fist']);
   await o.tagTarget('RIGHT','harvestR');o.expect('もう片方を照準',await o.aimAtEl('#harvestR'),true);await o.click('left');
   o.expect('同じ側で複数切断',await o.waitFor(()=>graftArms.length===2&&graftArms[1].obj.position.y-graftArms[1].from.y>1.1,3000),true);

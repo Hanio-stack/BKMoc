@@ -3,7 +3,7 @@
 const {setup}=require('./bt');
 const fs=require('fs'),path=require('path');
 (async()=>{
- const o=await setup({query:'?harvest=tentacle',w:960,h:540});
+ const o=await setup({w:960,h:540});
  const {page,ev}=o;
  const dir=path.join(__dirname,'shots','harvest60');fs.mkdirSync(dir,{recursive:true});
  try{
