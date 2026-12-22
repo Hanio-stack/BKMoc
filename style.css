@@ -826,14 +826,16 @@ body.st01-active #bkArmInfo,body.st01-active #bkCheckpointNotice{visibility:hidd
 .bk-result-stage{font-size:12px;color:#a2aca7;letter-spacing:.18em;text-transform:uppercase}
 #bkResultTitle{font-size:clamp(36px,5.5vw,64px);letter-spacing:.12em;font-weight:800;line-height:1;margin:10px 0 15px;color:#d9e2dc}
 #bkResult[data-kind="death"] #bkResultTitle{color:#cf6960;font-size:clamp(48px,8vw,94px);margin:20px 0 42px}
-.bk-result-clear{display:grid;grid-template-columns:1.05fr 1fr;gap:26px;text-align:left;border-top:1px solid #53605c;border-bottom:1px solid #53605c;padding:12px 0;margin-bottom:14px}
-.bk-result-body{min-width:0;border-right:1px solid #394541;padding-right:20px;display:grid;grid-template-columns:1fr;gap:8px}
+#bkResult[data-kind="clear"] .bk-result-panel{width:min(1120px,94vw);max-height:98vh;padding:6px 24px}
+#bkResult[data-kind="clear"] #bkResultTitle{font-size:clamp(32px,4.8vw,64px);margin:4px 0 7px}
+.bk-result-clear{display:grid;grid-template-columns:1.45fr 1fr;gap:24px;align-items:center;text-align:left;border-top:1px solid #53605c;border-bottom:1px solid #53605c;padding:5px 0;margin-bottom:6px}
+.bk-result-body{min-width:0;border-right:1px solid #394541;padding-right:20px;display:grid;grid-template-columns:1fr;gap:4px}
 .bk-result-label{font-size:12px;color:#a6b2ac;letter-spacing:.08em}
-.bk-result-body canvas{width:min(100%,25vh,210px);height:auto;aspect-ratio:1;object-fit:contain;justify-self:center;border:1px solid #374441}
-.bk-result-body-data{font-size:11px;line-height:1.35}
-.bk-result-body-data>div{display:flex;justify-content:space-between;gap:10px;padding:1px 0}
-.bk-result-body-data>div>span:first-child{color:#a6b2ac;flex-shrink:0}
-.bk-result-body-data>div>span:last-child{text-align:right}
+.bk-result-body canvas{width:min(100%,56vh,460px);height:auto;aspect-ratio:1;object-fit:contain;justify-self:center}
+.bk-result-body-data{display:flex;justify-content:center;justify-self:center;width:min(100%,56vh,460px);gap:12px;font-size:clamp(12px,1.5vw,16px);line-height:1.35;text-align:center}
+.bk-result-body-data>div{display:flex;flex:1;max-width:220px;min-width:0;flex-direction:column;align-items:center;gap:3px}
+.bk-result-body-data>div>span:first-child:not(:last-child){font-size:11px;color:#a6b2ac}
+.bk-result-body-data>div>span:last-child{font-weight:600;overflow-wrap:anywhere}
 .bk-result-stats{display:flex;flex-direction:column;justify-content:center;padding:6px 0;gap:8px}
 .bk-result-number{font-size:clamp(26px,4.8vw,52px);line-height:1.1;letter-spacing:.02em;font-variant-numeric:tabular-nums;margin-bottom:22px;white-space:nowrap}
 .bk-result-number:last-child{margin-bottom:0;color:#c5e2a7}
@@ -845,3 +847,11 @@ body.st01-active #bkArmInfo,body.st01-active #bkCheckpointNotice{visibility:hidd
 .bk-result-help{font-size:11px;color:#899790;margin-top:8px}
 #bkResult:not(.ready) .bk-result-options{pointer-events:none}
 @media(max-width:620px){.bk-result-panel{width:94vw;padding:12px}.bk-result-clear{gap:13px}.bk-result-body{padding-right:8px}.bk-result-number{font-size:25px}.bk-result-options button{min-width:0;padding:10px 16px}}
+
+@media(max-height:460px) and (orientation:landscape){#bkResult[data-kind="clear"] #bkResultTitle{font-size:30px}.bk-result-body canvas{width:min(100%,48vh,460px)}.bk-result-clear{padding:4px 0;margin-bottom:5px}}
+@media(max-width:620px) and (orientation:portrait){#bkResult[data-kind="clear"] .bk-result-panel{padding:8px 12px}.bk-result-clear{grid-template-columns:1fr;gap:12px}.bk-result-body{padding:0;border-right:0}.bk-result-body canvas{width:min(100%,39vh,300px)}.bk-result-stats{display:grid;grid-template-columns:1fr 1fr;align-items:center;text-align:center;gap:3px 10px}.bk-result-stats .bk-result-label:nth-child(3){grid-column:2;grid-row:1}.bk-result-stats .bk-result-number{grid-row:2;margin:0}.bk-result-stats .bk-result-number:last-child{grid-column:2}}
+
+#bkResult[data-kind="clear"] .bk-result-options button{padding:8px 24px}
+#bkResult[data-kind="clear"] .bk-result-help{margin-top:5px}
+@media(max-height:460px) and (orientation:landscape){.bk-result-body-data{width:min(100%,48vh,460px)}#bkResult[data-kind="clear"] .bk-result-options button{padding:6px 18px}}
+@media(max-width:620px) and (orientation:portrait){.bk-result-body-data{width:min(100%,39vh,300px)}}
