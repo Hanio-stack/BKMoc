@@ -86,7 +86,6 @@ window.BK_registerStage = BK_registerStage;
 const STAGE_CFG = {
   fadeTime: 0.45,          // 暗転・明転にかける時間(s)
   fadeHold: 0.25,          // 真っ暗のまま待つ時間(s)
-  deathWait: 1.6,          // 死んでから暗転し始めるまで(s)
   interactAngle: 0.62,     // 照準からこれ（rad）より外れた物には反応しない（近くの物は緩める）
   // バルブ：F で蹴飛ばして回す（人間モードならどの腕でも開けられる）
   valveKick: {
@@ -1958,6 +1957,7 @@ function stageEnterArea(id, opts) {
     if (STG.L.mega) resetMega();
     syncGimmickVisuals();
     respawnAtCheckpoint(true);
+    window.BKResult?.beginRun(def.label + ' / ' + def.title);
     stageMsg(def.label + '　' + def.title, 3.2);
   } else {
     const sp = (opts && opts.fromStage) ? def.returnSpawn : def.spawn;
@@ -1965,14 +1965,14 @@ function stageEnterArea(id, opts) {
     const big = STG.L.doors.big;
     if (big) for (const lm of big.lamps) lm.material.color.setHex(STG.selected ? 0x3aff7a : 0xff2a1a);
     if (opts && opts.fromStage) {
-      say('受付研究員：おかえりなさい。検体の回収を確認しました。', 3.2);
+      say(opts.failed ? '受付研究員：試験を中止しました。' : '受付研究員：おかえりなさい。検体の回収を確認しました。', 3.2);
     }
   }
 }
 
 // ステージから出る（resetAll から呼ばれる）。敵・死体・床の腕を片付けて建物を下げる
 function stageStop() {
-  if (!STG.area) return;
+  if (!STG.area) { STG.dead=0; STG.crushed=false; return; }
   stopHum();
   despawnDynamic();
   if (STG.L) scene.remove(STG.L.group);
@@ -1980,7 +1980,7 @@ function stageStop() {
   for (const l of STG.lights) { l.light.intensity = 0; l.fx = null; }
   closeDialog();
   STG.area = null; STG.def = null; STG.L = null;
-  STG.busy = null; STG.strap = null; STG.dead = 0; STG.pick = null;
+  STG.busy = null; STG.strap = null; STG.dead = 0; STG.crushed = false; STG.pick = null;
   stageUi.prompt.classList.add('hidden');
   if (state === S.STRAPPED) state = S.HUMAN;
 }
@@ -3343,9 +3343,9 @@ function stageCandidates() {
     }
   }
   // ゴール扉
-  if ((human || head) && def.kind === 'stage' && def.goal && allMissionsDone()) {
-    out.push({ pos: new THREE.Vector3(L.X(def.goal.x), 1.6, L.Z(def.goal.z)), range: def.goal.r, label: 'セーフルームへ戻る',
-      act: () => stageFade(() => { STG.selected = null; stageEnterArea('safe', { fromStage: true }); }) });
+  if ((human || head) && !isPlayerDead() && def.kind === 'stage' && def.goal && allMissionsDone()) {
+    out.push({ pos: new THREE.Vector3(L.X(def.goal.x), 1.6, L.Z(def.goal.z)), range: def.goal.r, label: 'ステージをクリアする',
+      act: () => window.BKResult?.start('clear') });
   }
   // 頭モードの乗っ取り
   if (head) {
@@ -3484,6 +3484,7 @@ function stageResetPlayer(cp) {
   headBleedT = 0; headDead = false; bleedDist = 0; bleedTicks = 0;
   spineGroup.visible = false; spiderGroup.visible = false;
   slowTimer = 0; slowScaleOverride = 1; hitstop = 0; shake = 0;
+  clearBodySpeed();
   cancelArmGrafts();
   selectedTarget = null; hideTargets();
   placePlayer(cp.x, cp.z, cp.yaw);
@@ -3694,12 +3695,7 @@ function updateStage(dt, rdt, wdt) {
         stageMsg('受入口：搬送検体の受領を確認。扉を開放します。', 3.0);
       }
     }
-    // 死んだ → 少し待って暗転 → チェックポイントへ
-    if (isPlayerDead()) {
-      if(STG.dead===0)window.BKQuality?.death(STG.crushed?"圧壊":null);
-      STG.dead += rdt;
-      if (STG.dead >= STAGE_CFG.deathWait && !STG.fade) stageFade(() => respawnAtCheckpoint(false));
-    }
+    // 死亡後の暗転とリトライ選択は bk-results.js（共通処理）へ。
   }
   // 条件で開く扉（requires）。閉鎖中のアリーナの扉はアリーナに任せる
   if (def.kind === 'stage') for (const d of (def.doors || [])) {

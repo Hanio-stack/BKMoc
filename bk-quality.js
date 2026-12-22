@@ -70,6 +70,7 @@ window.BKQuality = (() => {
     const why=reason||deathReason||(state===S.HEAD?'頭部への損傷':'戦闘による体力喪失');
     session.deaths++;event('death',why);notice.textContent='死亡：'+why;notice.hidden=false;noticeT=4;
   }
+  function clearNotice(){notice.hidden=true;noticeT=0;}
   function checkpoint(cp,done,objective){notice.textContent='チェックポイントに復帰　達成済み '+done+' 件\n'+objective;notice.hidden=false;noticeT=4;event('checkpoint',{done,objective});deathLatched=false;}
   function diagnostic(key){const k=(STG.area||'hub')+':'+key;if(!diag.has(k)){diag.add(k);event('diagnostic',k);console.warn('[BK recovery]',k);}}
   function endComparison(){
@@ -99,6 +100,6 @@ window.BKQuality = (() => {
   const selector=document.getElementById('bkComparisonParam');
   selector?.addEventListener('click',e=>e.stopPropagation());
   selector?.addEventListener('change',()=>{document.querySelector('[data-bk-start=compare-legacy]').textContent=selector.value?'基準 A':'従来';document.querySelector('[data-bk-start=compare-tentacle]').textContent=selector.value?'変更 B':'新回収演出';});
-  return {feedback,update,death,checkpoint,diagnostic,event,armUse,startComparison,endComparison,setDeathReason:r=>deathReason=r,snapshot:()=>JSON.parse(JSON.stringify(session)),comparison:()=>comparison?{...comparison}:null};
+  return {feedback,update,death,clearNotice,checkpoint,diagnostic,event,armUse,startComparison,endComparison,setDeathReason:r=>deathReason=r,snapshot:()=>JSON.parse(JSON.stringify(session)),comparison:()=>comparison?{...comparison}:null};
 })();
 window.BKBoot?.init();

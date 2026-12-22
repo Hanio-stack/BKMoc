@@ -1593,6 +1593,7 @@ renderer.domElement.addEventListener('webglcontextlost', e => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (window.BKResult?.key(e)) return;
   if (bkPaused()) return;
   keys[e.code] = true;
   if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();   // Tabはフォーカス移動を止める
@@ -1683,7 +1684,7 @@ document.addEventListener('keyup', (e) => {
 });
 
 document.addEventListener('mousedown', (e) => {
-  if (bkPaused() || manualOpen) return;
+  if (window.BKResult?.active() || bkPaused() || manualOpen) return;
   if (upgBenchOpen()) { benchMouseDown(e); return; }   // アップグレード機械を操作中（bench.js）
   if (stageBlocksMouse()) return;      // 暗転・会話・バルブ操作中・搬送中は攻撃しない
   const side = e.button === 0 ? 'LEFT' : e.button === 2 ? 'RIGHT' : null;
@@ -1744,7 +1745,7 @@ document.addEventListener('mousedown', (e) => {
 });
 
 document.addEventListener('mouseup', (e) => {
-  if (bkPaused()) return;
+  if (window.BKResult?.active() || bkPaused()) return;
   if (upgBenchOpen()) { benchMouseUp(e); return; }
   const side = e.button === 0 ? 'LEFT' : e.button === 2 ? 'RIGHT' : null;
   if (!side) return;
@@ -1760,7 +1761,7 @@ document.addEventListener('mouseup', (e) => {
 });
 
 document.addEventListener('mousemove', (e) => {
-  if (bkPaused() || BOSS.camLock || manualOpen) return;   // ジャンプスケア／操作説明中は視点を奪う
+  if (window.BKResult?.active() || bkPaused() || BOSS.camLock || manualOpen) return;   // ジャンプスケア／操作説明中は視点を奪う
   if (upgBenchOpen()) { benchMouseMove(e); return; }      // アップグレード機械：視点は動かさず、画面のカーソルを動かす
   if (stageBlocksLook()) return;                          // 会話中・バルブを回している間も
   yaw -= e.movementX * CONFIG.mouseSensitivity;
@@ -1801,7 +1802,7 @@ document.addEventListener('pointerlockerror', () => {
   bkPendingStart=null;window.BKBoot?.warning('マウスロックに失敗しました。もう一度クリックしてください。');
 });
 document.addEventListener('pointerlockchange', () => {
-  startOverlay.classList.toggle('hidden', locked());
+  startOverlay.classList.toggle('hidden', locked() || !!window.BKResult?.active());
   if (!locked()) {
     bkClearHeldInputs();
     if (manualOpen) closeManual();
@@ -8747,6 +8748,7 @@ function updateBoss(dt, rdt, wdt) {
 
 // [B]：アリーナ入口へ飛んでボス戦をやり直す
 function warpToBoss() {
+  window.BKResult?.reset();
   stageStop();
   demoStop();
   labStop();          // 検証室から B で来たときも、検証室の敵・台座・床の腕を片付けて出る
@@ -8960,6 +8962,7 @@ function startDemo() {
   playerPos.set(DEMO.cx, 0, DEMO.zStart);
   yaw = 0; pitch = 0;                   // yaw 0 = -Z。廊下の奥を向く
   DEMO.active = true;
+  window.BKResult?.beginRun('DEMO STAGE');
   DEMO.phase = 'OPEN';
   DEMO.next = 0; DEMO.wave = -1; DEMO.lockZ = null;
   showFeedback('DEMO STAGE', '#ffd75e', 42);
@@ -9186,6 +9189,7 @@ function updateLab() {
 
 /* ---------- リセット ---------- */
 function resetAll() {
+  window.BKResult?.reset();
   window.BKQuality?.endComparison();
   stageStop();         // セーフルーム／ステージの敵・死体・腕を片付けて建物を下げる
   demoStop();          // デモの敵を消してから。enemies の並びを ENEMY_SPOTS に戻す
@@ -10402,10 +10406,12 @@ function updateNeckCamera(t) {
 
 function animate() {
   requestAnimationFrame(animate);
-  const rdt = Math.min(clock.getDelta(), 0.05);
+  const elapsed = clock.getDelta();
+  const rdt = Math.min(elapsed, 0.05);
   // Pause the entire simulation, including world/real-time timers, while focus/lock is lost.
   // clock.getDelta is still consumed above; unused elapsed time is never replayed on resume.
-  if (bkPaused()) return;
+  if (!document.hidden && !bkFocusLost && window.BKResult?.tick(rdt)) return;
+  if (bkPaused() || window.BKResult?.active()) return;
 
   let dt = rdt;
   if (hitstop > 0) { hitstop -= rdt; dt = 0; }
@@ -11017,6 +11023,7 @@ function animate() {
     ? near.state + '  HP ' + Math.round(near.hp) + '  STUN ' + Math.round(near.stun) : '-';
 
   renderer.render(scene, camera);
+  window.BKResult?.detect(elapsed);
 }
 
 // ページの読み込みが終わってから回し始める。stage.js（このあとに読む）が揃っている必要がある

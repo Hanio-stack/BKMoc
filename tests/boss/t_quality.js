@@ -61,7 +61,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   // Supplemental death setup: force HP to zero but run real checkpoint flow.
   await ev(()=>{player.hp=0;});await frames(10);
   await check('death reason displayed',()=>document.getElementById('bkCheckpointNotice').textContent.startsWith('死亡：'),true);
-  await frames(180);
+  await frames(100);
+  await check('game over waits for retry',()=>BKResult.snapshot()?.ready&&player.hp===0,true);
+  await press('KeyF');await frames(32);
   await check('checkpoint restored',()=>player.hp>0&&document.getElementById('bkCheckpointNotice').textContent.startsWith('チェックポイントに復帰'),true);
   await unlock();await page.click('[data-bk-start=compare-legacy]');await frames(8);
   const scenario=await ev(()=>({arms:Object.values(player.arms).map(x=>x.kind),en:LAB.enemies.map(e=>[e.group.position.x,e.group.position.z])}));
