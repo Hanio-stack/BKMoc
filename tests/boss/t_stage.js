@@ -145,7 +145,7 @@ const { setup } = require('./bt');
   o.expect('足を振りかぶる（一人称の足が見える）・まだ回っていない', await ev(() => [fpFoot.visible, STG.L.valves.A.spin]), [true, 0]);
   await o.waitFor(() => STG.busy && STG.busy.kicked, 3000);
   const sp0 = await ev(() => STG.L.valves.A.spin);
-  await wait(250);
+  await o.waitFor((initial)=>STG.L.valves.A.spin-initial>1,3000,sp0);
   const sp1 = await ev(() => [STG.L.valves.A.spin, STG.busy ? STG.busy.spinV : 0]);
   o.expectTrue('蹴った勢いでハンドルが勢いよく回る', sp1[0] - sp0 > 1.0, [sp0, sp1]);
   o.expect('回転の勢いが減っていく', await ev(() => !STG.busy || STG.busy.spinV < STAGE_CFG.valveKick.spin), true);
@@ -386,15 +386,13 @@ const { setup } = require('./bt');
 
   o.section('搬送中に粉砕機まで運ばれると死ぬ → C の前へ戻る');
   await ev(() => { STG.prog.done.A = STG.prog.done.B = true; STG.prog.opened.dA = STG.prog.opened.dB = true; syncGimmickVisuals(); });
+  // The previous 'closest corpse' could be destroyed during the head-detach animation.
+  // Prepare a body that will reach the crusher after actual F possession.
   await ev(() => {
-    const ln = STG.L.conv.lanes[0];
-    const c = ln.bodies.slice().sort((a, b) => Math.abs(a.belt.z - ln.kIn) - Math.abs(b.belt.z - ln.kIn))[0];
-    playerPos.set(STG.L.X(-10.5), 0, c.belt.z + ln.dir * 0.6); yaw = Math.PI / 2;
-    window.__target = c;
+    const ln=STG.L.conv.lanes[0],c=makeBeltCorpse(ln,ln.kIn-ln.dir*4,{arms:armsFrom(['fist','fist'])});
+    stageForceHead(ln.x+1.3,c.belt.z,.3);yaw=Math.PI/2;
   });
-  await toHead();
-  await ev(() => { playerPos.x = STG.L.X(-13.65); playerPos.z = window.__target.group.position.z; });
-  await wait(150);
+  await pickLabel('搬送体に接着する');
   await key('KeyF', 100); await possessDone();
   o.expect('固定された', await ev(() => state), 'STRAPPED');
   await o.waitFor(() => STG.crushed, 8000);
