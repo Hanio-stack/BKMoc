@@ -140,8 +140,10 @@ canvas { display: block; }
 #slowOverlay {
   position: fixed; inset: 0;
   z-index: 10; pointer-events: none;
-  background: radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(40,90,110,0.28) 100%);
-  mix-blend-mode: screen;
+  /* ハーベストと高速移動で同じ青白い色調・周辺光を使う。 */
+  background: radial-gradient(ellipse at center, rgba(105,176,217,0.045) 35%, rgba(120,203,249,0.13) 72%, rgba(179,223,255,0.42) 100%);
+  backdrop-filter: saturate(0.52) contrast(1.08);
+  box-shadow: inset 0 0 72px rgba(133,208,255,0.30);
 }
 
 /* ---- フラッシュ ---- */
@@ -329,6 +331,17 @@ canvas { display: block; }
   opacity: 0; transition: opacity 0.2s;
 }
 .skill-key.on { opacity: 1; }
+.skill-key.speed {
+  opacity: 1; right: -29px; min-width: 27px;
+  color: #132a38; background: #c4ecff; border-color: #e8faff;
+  box-shadow: 0 0 9px #82d5ff; font-variant-numeric: tabular-nums;
+}
+.skill-ring.speed {
+  opacity: 1; inset: -6px;
+  background: conic-gradient(#bdefff var(--speed-progress), rgba(111,160,190,0.22) 0);
+  -webkit-mask: radial-gradient(circle, transparent 0 calc(50% - 5px), #000 calc(50% - 4px));
+  mask: radial-gradient(circle, transparent 0 calc(50% - 5px), #000 calc(50% - 4px));
+}
 
 /* 回復スキル：画面の縁が緑に光る（不透明度は main.js が動かす）*/
 #healOverlay {
