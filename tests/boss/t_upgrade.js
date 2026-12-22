@@ -775,7 +775,7 @@ const { setup } = require('./bt');
   await ev(() => { stageEnterArea('1-1'); });
   await o.waitFor(() => !STG.fade && STG.area === '1-1', 10000);
   await ev(() => { player.hp = 0; });
-  await o.waitFor(() => STG.dead > 0, 4000);
+  await o.waitFor(()=>BKResult.snapshot()?.ready,10000);await key('KeyF',100);
   await o.waitFor(() => !STG.fade && !(STG.dead > 0) && player.hp > 0, 12000);
   const sd = await save();
   o.expect('ステージ移動・死亡しても所持・装着は同じ（XP だけ 20% 減る）', [sd.owned, sd.parts, sd.chips, sd.xp], [snap.owned, snap.parts, snap.chips, snap.xp - Math.floor(snap.xp * 0.2)]);
