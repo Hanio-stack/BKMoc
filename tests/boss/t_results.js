@@ -36,8 +36,12 @@ const {open}=require('./h'),assert=require('node:assert/strict'),fs=require('nod
   await step(85);await shot('clear-count-start');const x0=await ev(()=>document.querySelector('#bkResultXp').textContent);
   await step(35);await shot('clear-counting');const x1=await ev(()=>document.querySelector('#bkResultXp').textContent);check('XPカウントアップ途中',+x1>+x0&&+x1<125,[x0,x1]);
   await step(120);await shot('clear-final');check('最終XPとタイムは確定値',await ev(()=>document.querySelector('#bkResultXp').textContent)==='125'&&await ev(()=>document.querySelector('#bkResultTime').textContent)!=='00:00.00');
-  check('クリア画面の全要素が画面内',await ev(()=>{const a=document.querySelector('.bk-result-help').getBoundingClientRect();return a.bottom<=innerHeight&&a.top>=0;}));
-  check('身体状態：欠損・触手腕・使用済み',await ev(()=>{const t=document.querySelector('.bk-result-body-data').textContent;return t.includes('欠損')&&t.includes('触手腕')&&t.includes('使用済')&&t.includes('73/100')}));
+  const fits=()=>ev(()=>{const p=document.querySelector('.bk-result-panel'),a=document.querySelector('.bk-result-help').getBoundingClientRect();return a.bottom<=innerHeight&&a.top>=0&&p.scrollHeight<=p.clientHeight+1&&p.scrollWidth<=p.clientWidth+1;});
+  check('クリア画面の全要素が画面内',await fits());
+  check('身体表示は左右腕の種類のみ',await ev(()=>{const a=[...document.querySelectorAll('.bk-result-body-data>div')].map(e=>e.textContent);return a.length===2&&a[0]==='右腕欠損'&&a[1]==='左腕触手腕'}));
+  check('キャラクター表示は画面高の半分以上',await ev(()=>document.querySelector('.bk-result-body canvas').getBoundingClientRect().height>=innerHeight*.5));
+  for(const [width,height] of [[1280,720],[390,844],[640,360]]){await page.setViewportSize({width,height});check('クリア画面 '+width+'x'+height+' で全要素が画面内',await fits());}
+  await page.setViewportSize({width:960,height:540});
   check('メニュー中にXP・タイムは増えない',await ev(()=>BKResult.snapshot().xp)===125&&await ev(()=>UPG.save.xp)===d.xp);
   await page.click('[data-result=safe]');await step(35);d=await stateInfo();check('クリアからボタンでセーフルームへ戻る',d.area==='safe'&&d.hp>0&&!d.r,d);
   await enter(id1);await ev(()=>{stageForceHead(playerPos.x,playerPos.z,.3);player.hp=0;});await step(100);d=await stateInfo();check('頭部出血死もゲームオーバー',d.r?.kind==='death'&&d.r.ready&&d.hp===0,d);
@@ -58,9 +62,11 @@ const {open}=require('./h'),assert=require('node:assert/strict'),fs=require('nod
   await enter(id1);await goal(true);await ev(()=>{player.arms.LEFT=makeArmState(ARM.FIST,{bomb:{armed:false,fuse:5}});player.arms.RIGHT=makeArmState(ARM.GUN);player.skill=makeBodySkill(SKILL.ASURA);updateArmVisuals();});
   await tap('KeyZ');await step(80);await tap('KeyF');await step(90);
   check('阿修羅追加4本と爆弾腕もクリア時に保持',await ev(()=>BKResult.snapshot()?.body?.extra.length===4&&!!BKResult.snapshot().body.arms.LEFT.bomb));
+  await shot('clear-asura');
   await tap('KeyF');await step(35);
   await enter(id1);await goal(true);await ev(()=>{stageForceHead(playerPos.x,playerPos.z,.3);});await step(12);await tap('KeyF');await step(90);
   check('頭だけでクリアしても身体なしと表示',await ev(()=>BKResult.snapshot()?.body?.head&&document.querySelector('.bk-result-body-data').textContent.includes('なし')));
+  await shot('clear-head-only');
   await tap('KeyF');await step(35);
   await tap('KeyV');await step(2);await ev(()=>{DEMO.phase='CLEAR';playerPos.z=demoEndZ()+1;});await step(100);check('旧ウェーブデモのゴールでもクリア',await ev(()=>BKResult.snapshot()?.kind==='clear'));await tap('KeyG');await step(2);
   check('Gでデバッグリセット、結果UIを閉じる',await ev(()=>!BKResult.active()&&locked()&&!DEMO.active));
