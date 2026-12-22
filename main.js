@@ -130,6 +130,7 @@
                        追加の腕は生えたときの腕の種類をコピーし、以後ライジングで腕を
                        交換しても変わらない。耐久は腕ごとに減るが、HUDには出さない。
        回復（HEAL）    緑のエフェクトとともに体と腕のHPを全回復する（失った腕は戻らない）。
+       高速移動（HYPER SPEED） 5秒間ワールドだけ0.1倍。自分の移動・攻撃は通常速度。
 
    手首アイテム（WRIST ITEMS）:
      パージして手首から先が無くなった腕で、台座に置いてあるアイテムを殴ると手首に付く。
@@ -178,6 +179,8 @@ const CONFIG = {
   severEnterTime: 0.28,        // 伸びきるまで(s)
   severExitTime: 0.18,         // Qを離してから戻るまで(s)
   risingSnapBack: 0.32,        // 戻るときに縮みすぎる量（ゴム感）
+  bodySpeedDuration: 5,       // 高速移動の持続（プレイ中の実時間秒）
+  bodySpeedScale: 0.1,        // 高速移動中のワールド速度。プレイヤーの速度は変えない
   slowMotionScale: 0.2,        // ライジング中のワールド速度（カメラ操作は影響を受けない）
   risingCutDamage: 0,          // 腕を斬ったときに敵へ入るダメージ。
                                // 0＝腕が減るだけでHPは減らない（斬撃で倒せない）
@@ -872,9 +875,9 @@ function cloneArmState(a) { return clonePlain(a); }
    体ごとに1回だけ使えるスキル。kind: 種類 / used: 使用済み。
    死体（createCorpse）とプレイヤーの体が1つずつ持ち、乗っ取ると体ごと入れ替わる。
    本番では死体ごとに設定する想定。モックではランダムに割り当てる              */
-const SKILL = { ASURA: 'asura', HEAL: 'heal' };
-const SKILL_LIST = [SKILL.ASURA, SKILL.HEAL];
-const SKILL_LABEL = { asura: 'ASURA', heal: 'HEAL' };
+const SKILL = { ASURA: 'asura', HEAL: 'heal', SPEED: 'speed' };
+const SKILL_LIST = [SKILL.ASURA, SKILL.HEAL, SKILL.SPEED];
+const SKILL_LABEL = { asura: 'ASURA', heal: 'HEAL', speed: 'HYPER SPEED' };
 function makeBodySkill(kind) {
   return { kind: kind || SKILL_LIST[Math.floor(Math.random() * SKILL_LIST.length)], used: false };
 }
@@ -1555,6 +1558,13 @@ const possessHeadPos = new THREE.Vector3();
 
 /* ---------- 演出制御 ---------- */
 let hitstop = 0, shake = 0, slowTimer = 0, slowScaleOverride = 1;
+// 一時スロー（ジャストドッジ・フィニッシャー）と独立。体を交換した時点で無効。
+let bodySpeedOwner = null, bodySpeedRemaining = 0;
+function bodySpeedActive() {
+  return bodySpeedRemaining > 0 && bodySpeedOwner === player.skill && player.hp > 0 &&
+    state !== S.HEAD && state !== S.POSSESS;
+}
+function clearBodySpeed() { bodySpeedOwner = null; bodySpeedRemaining = 0; }
 
 /* ---------- 入力 ---------- */
 const keys = {};
@@ -1618,9 +1628,10 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Digit1') { equipArms(ARM.FIST); return; }
   if (e.code === 'Digit2') { equipArms(ARM.GUN); return; }
   if (e.code === 'Digit3') { equipArms(ARM.TENTACLE); return; }
-  // 体スキルの付け替え（プロトタイプ検証用）。4=阿修羅 / 5=回復。未使用に戻る
+  // 体スキルの付け替え（プロトタイプ検証用）。4=阿修羅 / 5=回復 / 6=高速移動。未使用に戻る
   if (e.code === 'Digit4') { setBodySkill(SKILL.ASURA); return; }
   if (e.code === 'Digit5') { setBodySkill(SKILL.HEAL); return; }
+  if (e.code === 'Digit6') { setBodySkill(SKILL.SPEED); return; }
 
   // 体スキル。体ごとに1回だけ
   if (e.code === 'KeyZ') { useBodySkill(); return; }
@@ -1883,6 +1894,8 @@ const HUD_ICON = {
          '<circle cx="9" cy="14" r="2" class="f"/><circle cx="7" cy="24" r="2" class="f"/>' +
          '<circle cx="10" cy="34" r="2" class="f"/><circle cx="39" cy="14" r="2" class="f"/>' +
          '<circle cx="41" cy="24" r="2" class="f"/><circle cx="38" cy="34" r="2" class="f"/>',
+  // 高速移動：進行方向の二重矢印
+  speed: '<path d="M8 12l14 12L8 36M24 12l14 12-14 12"/>',
   // 回復：胴の真ん中に十字
   heal: '<path d="M13 19q0-4 5-4h12q5 0 5 4l-3 18H16z"/><path d="M21.5 15v-3h5v3"/>' +
         '<path d="M24 20.5v11M18.5 26h11" stroke-width="3.6"/>',
@@ -1926,7 +1939,12 @@ function updatePlayerHud() {
   core.el.classList.toggle('ready', ready);
   ui.skillRing.classList.toggle('on', ready);
   ui.skillKey.classList.toggle('on', ready);
-  ui.skillRing.classList.toggle('fire', hudSkillFire > 0 && !headMode);
+  const speedActive = bodySpeedActive();
+  ui.skillRing.classList.toggle('fire', hudSkillFire > 0 && !headMode && !speedActive);
+  ui.skillRing.classList.toggle('speed', speedActive);
+  ui.skillKey.classList.toggle('speed', speedActive);
+  ui.skillKey.textContent = speedActive ? bodySpeedRemaining.toFixed(1) : 'Z';
+  if (speedActive) ui.skillRing.style.setProperty('--speed-progress', (bodySpeedRemaining / CONFIG.bodySpeedDuration * 100) + '%');
 
   // --- 腕（頭モードでは丸ごと非表示なので更新だけしておく）---
   for (const side of ['LEFT', 'RIGHT']) {
@@ -3356,6 +3374,7 @@ function enterHeadMode() {
   risingBlend = 1;               // 脊柱はしっぽとして伸びたまま
   selectedTarget = null;
   hideTargets();
+  clearBodySpeed();
   slowTimer = 0;                 // 頭モードは等速で動かす
   legSwing = null;
   addShake(0.35);
@@ -3447,6 +3466,7 @@ function startPossess(c) {
   scheduleSeveredDrop();
   if (!harvestLegacy) cancelArmGrafts();
   state = S.POSSESS;
+  clearBodySpeed();
   selectedTarget = null;
   hideTargets();
   spineGroup.visible = true;
@@ -5242,10 +5262,11 @@ let asuraT = 0;            // 生える演出の時間。人間モードで進�
 let asuraCombo = 0;        // 追加の腕のヒット数（表示用）
 let asuraComboT = 0;
 
-/* --- 検証用：今の体のスキルを差し替える（4/5キー）。未使用に戻る --- */
+/* --- 検証用：今の体のスキルを差し替える（4/5/6キー）。未使用に戻る --- */
 function setBodySkill(kind) {
   if (state !== S.HUMAN) return;
   clearAsuraArms();
+  clearBodySpeed();
   player.skill = makeBodySkill(kind);
   showFeedback('BODY SKILL: ' + SKILL_LABEL[kind], '#ffd75e', 26);
 }
@@ -5258,7 +5279,13 @@ function useBodySkill() {
   if (sk.used) { showFeedback('SKILL USED', '#8b8f88', 22); return; }
   sk.used = true;
   hudSkillFire = 0.7;      // HUDの縁が弾けて消える演出
-  if (sk.kind === SKILL.HEAL) castHeal(); else castAsura();
+  if (sk.kind === SKILL.HEAL) castHeal();
+  else if (sk.kind === SKILL.SPEED) {
+    bodySpeedOwner = sk;
+    bodySpeedRemaining = CONFIG.bodySpeedDuration;
+    doFlash(0.18, '#c5edff');
+    showFeedback('HYPER SPEED');
+  } else castAsura();
 }
 
 /* ---------- 阿修羅 ---------- */
@@ -9794,6 +9821,15 @@ const MANUAL_PAGES = [
     },
   },
 
+  {
+    cat: '体スキル', title: '高速移動（HYPER SPEED）',
+    keys: [['Z', '発動']],
+    desc: '5秒間、自分以外の世界がスローになる。自分の移動・攻撃は通常速度のまま。中央の青い輪と数字で残り時間が分かる。',
+    art: () => aStage(
+      aEnemy(210, 0.8, {}) + aArrow(70, 100, 175, 100, '#b5e8ff', 5) +
+      aText(180, 182, '5s', {size: 15, col: '#b5e8ff'}) + aKey(56, 44, 'Z', true)),
+  },
+
   /* --- 手首アイテム --- */
   {
     cat: '手首アイテム', title: '手首アイテムを付ける',
@@ -9898,11 +9934,12 @@ const MANUAL_PAGES = [
   },
   {
     cat: 'デバッグ', title: '体スキルの切り替え',
-    keys: [['4', '阿修羅'], ['5', '回復']],
+    keys: [['4', '阿修羅'], ['5', '回復'], ['6', '高速移動']],
     desc: '今の体の体スキルを差し替えて未使用に戻す（検証用）。阿修羅で生えていた腕は消える。',
     art: () => aStage(
-      aKey(130, 80, '4', true) + aText(130, 124, 'ASURA', { size: 13, col: C_HI }) +
-      aKey(230, 80, '5', true) + aText(230, 124, 'HEAL', { size: 13, col: '#7fe0a6' })),
+      aKey(70, 80, '4', true) + aText(70, 124, 'ASURA', { size: 13, col: C_HI }) +
+      aKey(180, 80, '5', true) + aText(180, 124, 'HEAL', { size: 13, col: '#7fe0a6' }) +
+      aKey(290, 80, '6', true) + aText(290, 124, 'SPEED', { size: 13, col: '#b5e8ff' })),
   },
   {
     cat: 'デバッグ', title: 'リセット',
@@ -10355,6 +10392,13 @@ function animate() {
     timeScale = 1 + (CONFIG.slowMotionScale - 1) * risingBlend;
   }
   if (slowTimer > 0) { slowTimer -= rdt; timeScale = Math.min(timeScale, slowScaleOverride); }
+  // 他のスローを上書きせず、最も遅い倍率を採用。自分の dt は従来どおり。
+  const speedFrame = bodySpeedActive();
+  if (speedFrame) {
+    timeScale = Math.min(timeScale, CONFIG.bodySpeedScale);
+    bodySpeedRemaining = Math.max(0, bodySpeedRemaining - rdt);
+    if (bodySpeedRemaining < 1e-6) clearBodySpeed();
+  } else clearBodySpeed();
   const wdt = dt * timeScale;
   worldTime += wdt;
 
@@ -10533,7 +10577,8 @@ function animate() {
   projectiles = projectiles.filter((p) => !p.dead);
 
   /* --- 敵更新 --- */
-  for (const en of enemies) updateEnemy(en, wdt, rdt);
+  // 高速移動中は敵の押しのけ・投げられた後の物理もワールド速度に。
+  for (const en of enemies) updateEnemy(en, wdt, speedFrame ? wdt : rdt);
 
   /* --- 倒した敵の死体の爆発 --- */
   updateCorpseFuses(wdt);
@@ -10885,7 +10930,7 @@ function animate() {
   updateRack(rdt);
 
   const risingActive = inRising && risingBlend > 0.25;
-  ui.slowOverlay.classList.toggle('hidden', !(risingActive || slowTimer > 0));
+  ui.slowOverlay.classList.toggle('hidden', !(risingActive || slowTimer > 0 || bodySpeedActive()));
   // SLOW / RISING / HEAD / DEAD などのモード名は出さない（スローは画面の縁の色で伝える）
 
 
