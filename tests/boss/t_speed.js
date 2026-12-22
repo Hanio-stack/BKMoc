@@ -13,7 +13,7 @@ const nearly=(a,b,e=0.015)=>Math.abs(a-b)<e;
   const snapshot=()=>ev(()=>({p:playerPos.toArray(),e:LAB.enemies[1]?.group.position.toArray(),world:worldTime,
     hp:LAB.enemies[1]?.hp,used:player.skill.used,kind:player.skill.kind,remaining:bodySpeedRemaining,
     active:bodySpeedActive(),overlay:!ui.slowOverlay.classList.contains('hidden'),state,slowTimer,
-    arms:asuraArms.length,playerHp:player.hp,dt:clock.getDelta()}));
+    arms:asuraArms.length,armHp:[player.arms.LEFT.hp,player.arms.RIGHT.hp],playerHp:player.hp,dt:clock.getDelta()}));
   async function setup(){
     await tap('KeyT'); await tap('Digit1'); await tap('Digit6');
     // 既存の3体区画で開始位置と向きだけ揃える。敵のAI・体力・タイマーは変更しない。
@@ -38,11 +38,28 @@ const nearly=(a,b,e=0.015)=>Math.abs(a-b)<e;
     await step(1);c=await snapshot();check('300フレーム＝5秒で通常速度と表示へ',!c.active&&!c.overlay&&c.used,c);
     await tap('KeyZ');await step(1);check('使用済みの体では再発動不可',!(await snapshot()).active);
     // 連続攻撃。実際のWと左右クリックで敵のHPを下げる。
-    await setup();await tap('KeyZ');await down('KeyW');await step(25);await up('KeyW');
+    await setup();await ev(()=>{player.arms.LEFT.hp=60;player.arms.RIGHT.hp=40;});await tap('KeyZ');await down('KeyW');await step(25);await up('KeyW');
     let hp=(await snapshot()).hp;
     await page.mouse.click(480,270,{button:'left'});await step(15);
     await page.mouse.click(480,270,{button:'right'});await step(20);
     c=await snapshot();check('スロー中の左右の攻撃が実際に命中',c.hp<hp&&c.active,{before:hp,after:c.hp,remaining:c.remaining});
+    check('左右の拳は命中しても耐久値を消費せず、既存の減った耐久を回復もしない',c.armHp[0]===60&&c.armHp[1]===40,c.armHp);
+    // 銃腕の実入力も耐久消費を抑止。通常速度になったら再度同じ操作で消費する。
+    await setup();await tap('Digit2');await tap('KeyZ');
+    await page.mouse.click(480,270,{button:'left'});await page.mouse.click(480,270,{button:'right'});await step(1);
+    c=await snapshot();check('高速移動中は左右の銃腕も消費なし',c.armHp.every(v=>v===100),c.armHp);
+    await step(299);
+    c=await snapshot();check('効果終了しても腕の耐久は維持',!c.active&&c.armHp.every(v=>v===100),c);
+    await page.mouse.click(480,270,{button:'left'});await step(1);
+    c=await snapshot();check('効果終了後は従来の射撃コストが戻る',c.armHp[0]<100&&c.armHp[1]===100,c.armHp);
+    // 補助テスト：実ガード入力＋共通被ダメージ経路を呼び、腕だけ保護されることを確認。
+    await setup();await tap('KeyZ');await down('ControlLeft');await step(1);
+    let guard=await ev(()=>({guard:player.guard,result:damagePlayer(20),arms:[player.arms.LEFT.hp,player.arms.RIGHT.hp],body:player.hp}));
+    check('ガードの腕ダメージも保護',guard.guard&&guard.result==='guard'&&guard.arms.every(v=>v===100)&&guard.body===100,guard);
+    await up('ControlLeft');await step(1);
+    let body=await ev(()=>({result:damagePlayer(20),hp:player.hp}));
+    check('体自体は無敵にならない',body.result==='body'&&body.hp<100,body);
+
     // Qでのハーベストは同一のスローを合成し、解除後は高速移動を継続。
     await setup();await tap('KeyZ');await down('KeyQ');await step(25);c=await snapshot();
     check('ハーベストと高速移動が共存',c.state==='RISING'&&c.overlay&&c.active,c);
