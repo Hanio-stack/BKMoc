@@ -67,16 +67,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await check('checkpoint restored',()=>player.hp>0&&document.getElementById('bkCheckpointNotice').textContent.startsWith('チェックポイントに復帰'),true);
   await unlock();await page.click('[data-bk-start=compare-legacy]');await frames(8);
   const scenario=await ev(()=>({arms:Object.values(player.arms).map(x=>x.kind),en:LAB.enemies.map(e=>[e.group.position.x,e.group.position.z])}));
-  await check('legacy comparison default',()=>[harvestLegacy,BKQuality.comparison().mode],[true,'legacy']);
+  await check('legacy comparison remains available',()=>[harvestLegacy,BKQuality.comparison().mode],[true,'legacy']);
   await frames(capture?55:1);
   await unlock();await page.click('[data-bk-start=compare-tentacle]');await frames(8);
-  await check('experimental selection and identical initial setup',()=>[harvestLegacy,BKQuality.comparison().mode],[false,'tentacle']);
+  await check('tentacle selection and identical initial setup',()=>[harvestLegacy,BKQuality.comparison().mode],[false,'tentacle']);
   assert.deepEqual(await ev(()=>({arms:Object.values(player.arms).map(x=>x.kind),en:LAB.enemies.map(e=>[e.group.position.x,e.group.position.z])})),scenario);
   await frames(capture?55:1);
   await unlock();await page.selectOption('#bkComparisonParam','hitstopNormal');await page.click('[data-bk-start=compare-tentacle]');await frames(4);
-  await check('parameter B changes one value, not recovery mode',()=>[harvestLegacy,Math.round(CONFIG.hitstopNormal*1000)],[true,91]);
+  await check('parameter B changes one value, not recovery mode',()=>[harvestLegacy,Math.round(CONFIG.hitstopNormal*1000)],[false,91]);
   await press('KeyG');await frames(6);
-  await check('exit restores legacy default',()=>[harvestLegacy,BKQuality.comparison()],[true,null]);
+  await check('exit restores tentacle default',()=>[harvestLegacy,BKQuality.comparison()],[false,null]);
   // Normal controls: arm swap, rising, head detachment, gas.
   await ev(()=>damageArm('LEFT',999));await frames(3);await click();
   await check('missing arm warning on correct side',()=>hudCircle.LEFT.el.classList.contains('bk-warn'),true);
