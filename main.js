@@ -9145,6 +9145,9 @@ function startLab() {
   labSpawnSpareArm(ARM.FIST, -7.0, 12.6);
   labSpawnSpareArm(ARM.FIST, 7.0, 12.6);
   labSpawnSpareArm(ARM.GUN, 8.0, 11.5);
+  // 触手腕：通常入口と Shift+T の罠区画入口の正面に各1本。
+  labSpawnSpareArm(ARM.TENTACLE, 0, 10.6);
+  labSpawnSpareArm(ARM.TENTACLE, 0, -20.4);
   playerPos.set(LAB.cx, 0, LAB.cz + LAB.hd - 2.5);
   yaw = 0; pitch = 0;
   showFeedback('GIMMICK LAB', '#7dffb0', 42);
