@@ -130,7 +130,7 @@
                        追加の腕は生えたときの腕の種類をコピーし、以後ライジングで腕を
                        交換しても変わらない。耐久は腕ごとに減るが、HUDには出さない。
        回復（HEAL）    緑のエフェクトとともに体と腕のHPを全回復する（失った腕は戻らない）。
-       高速移動（HYPER SPEED） 5秒間ワールドだけ0.1倍。自分の移動・攻撃は通常速度。
+       高速移動（HYPER SPEED） 5秒間ワールドだけ0.1倍。自分の移動・攻撃は通常速度。発動中は腕の耐久値を消費しない。
 
    手首アイテム（WRIST ITEMS）:
      パージして手首から先が無くなった腕で、台座に置いてあるアイテムを殴ると手首に付く。
@@ -2196,7 +2196,7 @@ function findCorpseNearby() {
    ========================================================= */
 function damageArm(side, amount) {
   const arm = player.arms[side];
-  if (arm.lost) return;
+  if (arm.lost || bodySpeedActive()) return; // 高速移動中は耐久消費・ガードダメージ無効。腕の切断／交換は従来どおり。
   arm.hp = Math.max(0, arm.hp - amount);
   // チップ：セロトニンが当たれば壊れずに全回復（1回の破損につき1回だけ抽選。upgrades.js）
   if (arm.hp <= 0) loseArm(side);
@@ -9824,7 +9824,7 @@ const MANUAL_PAGES = [
   {
     cat: '体スキル', title: '高速移動（HYPER SPEED）',
     keys: [['Z', '発動']],
-    desc: '5秒間、自分以外の世界がスローになる。自分の移動・攻撃は通常速度のまま。中央の青い輪と数字で残り時間が分かる。',
+    desc: '5秒間、自分以外の世界がスローになる。自分の移動・攻撃は通常速度のまま。腕の耐久値は減らない。中央の青い輪と数字で残り時間が分かる。',
     art: () => aStage(
       aEnemy(210, 0.8, {}) + aArrow(70, 100, 175, 100, '#b5e8ff', 5) +
       aText(180, 182, '5s', {size: 15, col: '#b5e8ff'}) + aKey(56, 44, 'Z', true)),
@@ -10394,11 +10394,8 @@ function animate() {
   if (slowTimer > 0) { slowTimer -= rdt; timeScale = Math.min(timeScale, slowScaleOverride); }
   // 他のスローを上書きせず、最も遅い倍率を採用。自分の dt は従来どおり。
   const speedFrame = bodySpeedActive();
-  if (speedFrame) {
-    timeScale = Math.min(timeScale, CONFIG.bodySpeedScale);
-    bodySpeedRemaining = Math.max(0, bodySpeedRemaining - rdt);
-    if (bodySpeedRemaining < 1e-6) clearBodySpeed();
-  } else clearBodySpeed();
+  if (speedFrame) timeScale = Math.min(timeScale, CONFIG.bodySpeedScale);
+  else clearBodySpeed();
   const wdt = dt * timeScale;
   worldTime += wdt;
 
@@ -10929,6 +10926,12 @@ function animate() {
   updateCorpseUi();
   updateRack(rdt);
 
+  // このフレームの攻撃・射撃・ガード処理が終わってから残時間を消化。
+  // 効果最終フレームも耐久保護とスローを同期させる。
+  if (speedFrame && bodySpeedActive()) {
+    bodySpeedRemaining = Math.max(0, bodySpeedRemaining - rdt);
+    if (bodySpeedRemaining < 1e-6) clearBodySpeed();
+  } else if (!bodySpeedActive()) clearBodySpeed();
   const risingActive = inRising && risingBlend > 0.25;
   ui.slowOverlay.classList.toggle('hidden', !(risingActive || slowTimer > 0 || bodySpeedActive()));
   // SLOW / RISING / HEAD / DEAD などのモード名は出さない（スローは画面の縁の色で伝える）
